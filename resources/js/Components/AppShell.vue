@@ -61,10 +61,21 @@ function leaveStudy() {
     <div class="study-frame min-h-dvh" :data-study-native="nativeMotion" :data-study-arrival="page.props.flash?.studyMotion" :class="{ 'study-leaving': logout.processing }">
         <header class="study-header">
             <div class="study-topbar mx-auto max-w-[1560px] px-4 sm:px-7 lg:px-9">
-                <Link href="/" class="study-home">
-                    <span class="study-emblem" aria-hidden="true"><Icon name="reading" :size="23" /><Icon name="quill" :size="15" /></span>
-                    <span>LIB ME ALONE</span>
-                </Link>
+                <div class="flex items-center gap-1 sm:gap-2">
+                    <div v-if="user" class="relative shrink-0" @keydown.esc="closeMenu">
+                        <button ref="menuButton" type="button" class="icon-button" :aria-expanded="menu" aria-controls="library-navigation" :aria-label="menu ? 'Close navigation' : 'Open navigation'" @click="menu = !menu"><Icon :name="menu ? 'close' : 'menu'" :size="21" /></button>
+                        <nav v-show="menu" id="library-navigation" aria-label="Main navigation" class="study-navigation">
+                            <Link v-for="[href, label, icon] in links" :key="href" :href="href" class="nav-link"
+                                :class="{ 'nav-active': path === href }" :aria-current="path === href ? 'page' : undefined" @click="menu = false">
+                                <Icon :name="icon" />{{ label }}
+                            </Link>
+                        </nav>
+                    </div>
+                    <Link href="/" class="study-home">
+                        <span class="study-emblem" aria-hidden="true"><Icon name="reading" :size="23" /><Icon name="quill" :size="15" /></span>
+                        <span>LIB ME ALONE</span>
+                    </Link>
+                </div>
                 <div class="study-header-tools">
                     <nav class="study-quick-nav" aria-label="Quick navigation">
                         <Link :href="shelves" class="study-quick-link">Shelves</Link>
@@ -76,7 +87,6 @@ function leaveStudy() {
                     <span class="study-session-badge" :data-active="Boolean(user)">
                         <span aria-hidden="true" />{{ user ? 'Active' : 'Guest' }}
                     </span>
-                    <button v-if="user" ref="menuButton" type="button" class="icon-button" :aria-expanded="menu" aria-controls="library-navigation" :aria-label="menu ? 'Close navigation' : 'Open navigation'" @click="menu = !menu" @keydown.esc="closeMenu"><Icon :name="menu ? 'close' : 'menu'" :size="21" /></button>
                     <div v-if="user" class="relative shrink-0" @keydown.esc.stop.prevent="closeProfile" @focusout="resetProfile">
                         <button ref="profileButton" type="button" class="icon-button gap-2 px-1.5 sm:px-2.5" :aria-expanded="profileOpen" aria-controls="account-menu" @click="profileOpen = !profileOpen">
                             <span class="sr-only">Account menu</span>
@@ -101,14 +111,6 @@ function leaveStudy() {
                     <Link v-else-if="path !== '/login'" href="/login" class="button study-auth-control">Log In</Link>
                 </div>
             </div>
-            <nav v-if="user" v-show="menu" id="library-navigation" aria-label="Main navigation" class="study-navigation border-t px-4 py-3" @keydown.esc="closeMenu">
-                <div class="mx-auto grid max-w-[1560px] gap-1 sm:grid-cols-2 lg:grid-cols-3">
-                    <Link v-for="[href, label, icon] in links" :key="href" :href="href" class="nav-link"
-                        :class="{ 'nav-active': path === href }" :aria-current="path === href ? 'page' : undefined" @click="menu = false">
-                        <Icon :name="icon" />{{ label }}
-                    </Link>
-                </div>
-            </nav>
         </header>
 
         <div class="study-mantel" :class="{ 'study-mantel-large': largeBanner }" aria-hidden="true" />
