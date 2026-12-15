@@ -1,0 +1,15 @@
+<script setup>
+import { computed } from 'vue';
+const props = defineProps({ status: String });
+const styles = {
+    active: ['Active', 'green'], available: ['Available', 'green'], returned: ['Returned', 'green'],
+    borrowed: ['On loan', 'blue'], pending: ['Pending', 'amber'], overdue: ['Overdue', 'red'],
+    rejected: ['Rejected', 'red'], cancelled: ['Cancelled', 'gray'], inactive: ['Inactive', 'gray'],
+    unavailable: ['Unavailable', 'gray'],
+};
+const display = computed(() => styles[props.status] || [props.status, 'gray']);
+</script>
+
+<template>
+    <span class="badge" :data-tone="display[1]"><span class="size-1.5 rounded-full bg-current" aria-hidden="true" />{{ display[0] }}</span>
+</template>

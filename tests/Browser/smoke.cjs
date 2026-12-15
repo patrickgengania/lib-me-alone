@@ -1,0 +1,219 @@
+
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const os = require('node:os');
+const { chromium } = require('playwright-core');
+const base = process.env.FOLIO_BROWSER_URL || 'http://127.0.0.1:8001';
+const title = 'Browser Smoke ' + Date.now();
+const member = 'member-' + Date.now() + '@example.test';
+const password = 'Member!Browser2026';
+const browserErrors = [];
+const statuses = [];
+
+async function login(page, email, secret) {
+    await page.goto(base + '/login');
+    await page.locator('#email').fill(email);
+    await page.locator('#password').fill(secret);
+    await page.getByRole('button', { name: 'Enter Study', exact: true }).click();
+    await page.waitForURL(base + '/');
+    await page.getByRole('button', { name: 'Log Out', exact: true }).waitFor();
+}
+async function verifyTheme(page) {
+    await page.locator('.study-mantel').waitFor();
+    const theme = await page.evaluate(() => ({
+        background: getComputedStyle(document.documentElement).backgroundColor,
+        banner: getComputedStyle(document.querySelector('.study-mantel')).backgroundImage,
+        headerFirst: document.querySelector('.study-header').nextElementSibling.matches('.study-mantel'),
+    }));
+    assert.equal(theme.background, 'rgb(28, 21, 18)');
+    assert.match(theme.banner, /study-mantel/);
+    assert.ok(theme.headerFirst, 'The top bar must precede the mantel');
+}
+async function verifyLayout(page, routes, widths) {
+    for (const [width, height] of widths) {
+        await page.setViewportSize({ width, height });
+        for (const url of routes) {
+            const response = await page.goto(base + url);
+            assert.equal(response.status(), 200, url);
+            await page.locator('main h1').waitFor();
+            await verifyTheme(page);
+            await page.evaluate(() => document.fonts.ready);
+            const sort = page.locator('#filter-sort');
+            if (await sort.count()) assert.ok(await sort.inputValue(), 'Missing sort selection on ' + url);
+            const bounds = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: innerWidth }));
+            assert.ok(bounds.scroll <= bounds.width + 1, url + ' overflows at ' + width + ': ' + JSON.stringify(bounds));
+        }
+    }
+}
+(async () => {
+    const browser = await chromium.launch({
+        channel: 'chrome',
+        headless: true,
+    });
+    try {
+        const publicContext = await browser.newContext({ reducedMotion: 'reduce' });
+        const staffContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+        const memberContext = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' });
+        const publicPage = await publicContext.newPage();
+        publicPage.setDefaultTimeout(10000);
+        const staff = await staffContext.newPage();
+        staff.setDefaultTimeout(10000);
+        const reader = await memberContext.newPage();
+        reader.setDefaultTimeout(10000);
+        for (const page of [publicPage, staff, reader]) {
+            page.on('pageerror', (error) => browserErrors.push(error.message));
+            page.on('response', (res) => { if (res.status() >= 500) statuses.push(res.status() + ' ' + res.url()); });
+        }
+        await verifyLayout(publicPage, ['/', '/login', '/register', '/forgot-password'], [[375,812], [768,1024], [1440,1000]]);
+        await publicPage.goto(base + '/');
+        await publicPage.locator('.study-case').waitFor();
+        await publicPage.locator('#book-inspector h2').waitFor();
+        assert.equal(await publicPage.getByRole('link', { name: 'Add book' }).count(), 0);
+        assert.equal(await publicPage.getByRole('button', { name: 'Edit reading details' }).count(), 0);
+        await publicPage.getByRole('link', { name: 'Log In', exact: true }).click();
+        await publicPage.screenshot({ path: path.join(os.tmpdir(), 'sign-in.png') });
+        await publicPage.locator('#email').fill('wrong@example.test');
+        await publicPage.locator('#password').fill('wrongpass');
+        await publicPage.getByRole('button', { name: 'Enter Study', exact: true }).click();
+        await publicPage.getByRole('alert').getByText(/couldn’t sign you in/).waitFor();
+
+        await login(staff, 'admin@folio.test', 'FolioDesk!2026');
+        await verifyTheme(staff);
+        await staff.locator('.study-case').waitFor();
+        await staff.getByRole('link', { name: 'Add book' }).waitFor();
+        const firstBook = staff.locator('.study-book').first();
+        await firstBook.hover();
+        await staff.waitForFunction(() => {
+            const cover = document.querySelector('.study-book:hover .study-shelf-cover');
+            if (!cover) return false;
+            return Math.abs(new DOMMatrix(getComputedStyle(cover).transform).m13) > 0.5;
+        });
+        await staff.locator('.study-home').hover();
+        await staff.waitForFunction(() => {
+            const cover = document.querySelector('.study-book .study-shelf-cover');
+            return Math.abs(new DOMMatrix(getComputedStyle(cover).transform).m13) < 0.01;
+        });
+        await staff.getByRole('button', { name: 'Open navigation' }).click();
+        await staff.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard', exact: true }).click();
+        await staff.locator('h1').getByText('Library dashboard').waitFor();
+        await staff.screenshot({ path: path.join(os.tmpdir(), 'dashboard-desktop.png'), fullPage: true });
+        await staff.getByRole('link', { name: 'LIB ME ALONE', exact: true }).click();
+        await staff.getByRole('link', { name: 'Add book' }).click();
+        await staff.getByRole('button', { name: 'Add book', exact: true }).click();
+        await staff.getByRole('alert').getByText('Review the following').waitFor();
+        assert.equal(await staff.evaluate(() => document.activeElement.getAttribute('role')), 'alert');
+        await staff.locator('#title').fill(title);
+        await staff.locator('#author').fill('Browser Author');
+        await staff.locator('#isbn').fill(String(Date.now()));
+        await staff.locator('#publisher').fill('Test Press');
+        await staff.locator('#publication_year').fill('2024');
+        await staff.locator('#category_id').selectOption({ index: 1 });
+        await staff.locator('#description').fill('A browser test record.');
+        await staff.getByRole('button', { name: 'Add book', exact: true }).click();
+        await staff.waitForURL('**/admin/books');
+        await staff.getByRole('button', { name: title + ', Available', exact: true }).click();
+        const editDetails = staff.getByRole('link', { name: 'Edit details' });
+        const staffBook = (await editDetails.getAttribute('href')).replace(/\/edit$/, '');
+        const bookId = staffBook.split('/').at(-1);
+        await editDetails.click();
+        await staff.locator('#publisher').fill('Updated Press');
+        await staff.getByRole('button', { name: 'Save changes' }).click();
+        await staff.getByText('Updated Press').waitFor();
+
+        await reader.goto(base + '/register');
+        await reader.locator('#name').fill('Browser Reader');
+        await reader.locator('#email').fill(member);
+        await reader.locator('#password').fill(password);
+        await reader.locator('#password_confirmation').fill(password);
+        await reader.getByRole('button', { name: 'Create account', exact: true }).click();
+        await reader.waitForURL(base + '/');
+        await reader.locator('.study-case').waitFor();
+        assert.equal(await reader.getByRole('link', { name: 'Add book' }).count(), 0);
+        await reader.getByRole('searchbox', { name: 'Search' }).fill('Browser Author');
+        await reader.getByRole('button', { name: 'Apply search', exact: true }).click();
+        await reader.getByRole('button', { name: title + ', Available', exact: true }).click();
+        await reader.getByRole('heading', { name: title, exact: true }).waitFor();
+
+        await reader.getByRole('button', { name: 'Edit reading details' }).click();
+        await reader.locator('#status').selectOption('finished');
+        await reader.locator('#rating').selectOption('5');
+        await reader.locator('#started_on').fill('2026-06-05');
+        await reader.locator('#finished_on').fill('2026-06-10');
+        await reader.locator('#review').fill('A private browser-test review.');
+        await reader.getByRole('button', { name: 'Save changes', exact: true }).click();
+        await reader.getByText('Finished in 6 days').waitFor();
+        await reader.getByLabel('Show', { exact: true }).selectOption('finished');
+        await reader.waitForURL(/show=finished/);
+        await reader.getByRole('button', { name: title + ', Finished reading', exact: true }).waitFor();
+        await reader.getByRole('button', { name: 'Request to borrow' }).click();
+        await reader.getByRole('dialog').waitFor();
+        await reader.keyboard.press('Escape');
+        assert.equal(await reader.getByRole('dialog').count(), 0);
+        assert.equal(await reader.evaluate(() => document.activeElement.innerText.trim()), 'Request to borrow');
+        await reader.getByRole('button', { name: 'Request to borrow' }).click();
+        await reader.getByRole('button', { name: 'Send request' }).click();
+        await reader.waitForURL('**/user/borrowings');
+        await reader.getByText(title).waitFor();
+
+        await staff.goto(base + '/admin/borrowings');
+        await staff.getByRole('button', { name: 'Approve ' + title }).click();
+        await staff.getByRole('button', { name: 'Approve request', exact: true }).click();
+        await staff.getByText('Request approved and loan started.').waitFor();
+        await reader.goto(base + '/user/books/' + bookId);
+        await reader.getByText('0 copies available').waitFor();
+        assert.equal(await reader.getByRole('button', { name: 'Request to borrow' }).count(), 0);
+        await staff.getByRole('button', { name: 'Mark ' + title + ' returned' }).click();
+        await staff.getByRole('button', { name: 'Mark returned', exact: true }).click();
+        await staff.getByText('Book marked as returned.').waitFor();
+        await reader.goto(base + '/user/borrowing-history');
+        await reader.getByText(title, { exact: true }).waitFor();
+
+        await reader.goto(base + '/user/books/' + bookId);
+        await reader.getByRole('button', { name: 'Request to borrow' }).click();
+        await reader.getByRole('button', { name: 'Send request' }).click();
+        await reader.waitForURL('**/user/borrowings');
+        await staff.goto(base + '/admin/borrowings');
+        await staff.getByRole('button', { name: 'Reject ' + title }).click();
+        await staff.locator('#rejection_reason').fill('Requested for course reserve.');
+        await staff.getByRole('button', { name: 'Reject request', exact: true }).click();
+        await staff.getByText('Request rejected.').waitFor();
+        await reader.goto(base + '/user/borrowing-history');
+        await reader.getByText('Requested for course reserve.').waitFor();
+
+        await staff.goto(base + staffBook);
+        await staff.getByRole('button', { name: 'Remove book', exact: true }).click();
+        await staff.getByRole('dialog').getByRole('button', { name: 'Remove book', exact: true }).click();
+        await staff.waitForURL('**/admin/books');
+        await staff.getByText('Book removed from the collection.').waitFor();
+
+        const widths = [[375,812], [667,375], [768,1024], [1440,1000]];
+        await verifyLayout(staff, ['/admin/dashboard', '/admin/books', '/admin/books/create', '/admin/categories', '/admin/users', '/admin/borrowings', '/admin/borrowing-history', '/admin/profile'], widths);
+        await verifyLayout(reader, ['/user/dashboard', '/user/books', '/user/borrowings', '/user/borrowing-history', '/user/profile'], widths);
+        await reader.setViewportSize({ width: 375, height: 812 });
+        await reader.goto(base + '/user/books');
+        await reader.screenshot({ path: path.join(os.tmpdir(), 'catalog-mobile.png'), fullPage: true });
+        await reader.getByRole('button', { name: 'Log Out', exact: true }).click();
+        await reader.waitForURL(base + '/');
+        await verifyTheme(reader);
+        await reader.locator('.study-case').waitFor();
+        await reader.getByRole('link', { name: 'Log In', exact: true }).waitFor();
+        assert.equal(await reader.getByRole('button', { name: 'Request to borrow' }).count(), 0);
+        const blocked = await reader.goto(base + '/admin/books');
+        assert.ok(blocked.url().endsWith('/login'));
+        await login(reader, member, password);
+        assert.equal((await reader.goto(base + '/admin/dashboard')).status(), 403);
+        assert.equal((await staff.goto(base + '/user/dashboard')).status(), 403);
+        await staff.goto(base + '/admin/books');
+        await staff.getByRole('button', { name: 'Log Out', exact: true }).click();
+        await staff.waitForURL(base + '/');
+        await verifyTheme(staff);
+        await staff.getByRole('link', { name: 'Log In', exact: true }).waitFor();
+        await staff.getByText('Leaving the study — session closed', { exact: true }).waitFor();
+        assert.equal(await staff.getByRole('link', { name: 'Add book' }).count(), 0);
+        assert.deepEqual(browserErrors, []);
+        assert.deepEqual(statuses, []);
+        console.log('Chrome smoke passed: shared theme across login and logout, role access, catalog CRUD, reading records, borrowing, and 64 viewport/page checks.');
+    } finally {
+        await browser.close();
+    }
+})().catch((error) => { console.error(error, browserErrors, statuses); process.exitCode = 1; });
