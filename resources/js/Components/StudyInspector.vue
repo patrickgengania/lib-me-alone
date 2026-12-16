@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import BookCover from './BookCover.vue';
 import Icon from './Icon.vue';
+import ReadingListActions from './ReadingListActions.vue';
 import { dateLabel } from '../format';
 
 const props = defineProps({ book: { type: Object, required: true }, base: String, admin: Boolean, signedIn: Boolean, formats: Object, statuses: Object });
@@ -106,6 +107,7 @@ async function print(size) {
                 <div class="study-inspector-actions">
                     <Link :href="'/ebooks?q=' + encodeURIComponent(book.isbn)" class="study-button study-button-quiet">Google Books edition</Link>
                     <template v-if="admin">
+                        <Link :href="base + '/' + book.id" class="study-button">Manage copies</Link>
                         <Link :href="base + '/' + book.id + '/edit'" class="study-button">Edit details</Link>
                         <Link :href="'/admin/borrowings?q=' + book.isbn" class="study-button study-button-quiet">Circulation</Link>
                         <button class="study-button study-button-quiet" type="button" :aria-label="'Remove ' + book.title" @click="$emit('remove')">Remove</button>
@@ -116,6 +118,8 @@ async function print(size) {
                         <Link :href="base + '/' + book.id" class="study-button study-button-quiet">Book details</Link>
                     </template>
                 </div>
+                <ReadingListActions v-if="signedIn" class="mt-2" :url="base + '/' + book.id + '/saved'"
+                    :favorite="book.is_favorite" :reading-list="book.is_on_reading_list" />
             </div>
         </article>
         <footer class="study-print" aria-label="Print book card">

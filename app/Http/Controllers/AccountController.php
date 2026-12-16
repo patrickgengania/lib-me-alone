@@ -6,15 +6,18 @@ use App\Http\Requests\AccountRequest;
 use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Registered;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class AccountController extends Controller
 {
@@ -25,19 +28,20 @@ class AccountController extends Controller
             throw ValidationException::withMessages(['email' => 'We couldn’t sign you in with those credentials.']);
         }
 
-        $request->session()->regenerate();
-
-        return $this->dashboard()->with(['success' => 'You are signed in.', 'study_motion' => 'enter']);
+        return $this->finishSignIn($request, $request->user());
     }
 
     public function register(AccountRequest $request): RedirectResponse
     {
-        $user = User::create($request->validated());
+        try {
+            $user = User::create($request->validated());
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['email' => 'This email is already in use.']);
+        }
         event(new Registered($user));
         Auth::login($user);
-        $request->session()->regenerate();
 
-        return $this->dashboard()->with('success', 'Your library account is ready.');
+        return $this->finishSignIn($request, $user);
     }
 
     public function dashboard(): RedirectResponse
@@ -52,8 +56,8 @@ class AccountController extends Controller
         $request->session()->regenerateToken();
         Inertia::clearHistory();
 
-        return redirect()->route('library')->with([
-            'success' => 'Leaving the study — session closed',
+        return redirect()->route('login')->with([
+            'success' => 'See you again!',
             'study_motion' => 'exit',
         ]);
     }
@@ -75,8 +79,8 @@ class AccountController extends Controller
         $status = Password::reset(
             $request->safe()->only(['email', 'password', 'token']) + ['password_confirmation' => $request->input('password_confirmation')],
             function (User $user, string $password) {
-                $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
-                $this->clearSessions($user);
+                $this->replacePassword($user, $password);
+                $user->clearDatabaseSessions();
                 event(new PasswordReset($user));
             }
         );
@@ -88,9 +92,76 @@ class AccountController extends Controller
         return redirect()->route('login')->with('success', 'Password reset. Sign in with your new password.');
     }
 
+    public function profile(Request $request): Response
+    {
+        $user = $request->user();
+
+        return Inertia::render('Profile', [
+            'profile' => $user->only('display_name', 'phone', 'student_id', 'bio', 'favorite_genre'),
+            'googleConnected' => $user->google_subject !== null,
+        ]);
+    }
+
     public function update(AccountRequest $request): RedirectResponse
     {
-        $request->user()->update($request->validated());
+        $account = $request->user();
+        $email = $request->validated('email');
+        $emailChanged = $email !== null && $email !== $account->email;
+        $fields = $request->safe()->except(['email', 'current_password', 'avatar']);
+        $avatar = $request->file('avatar');
+        $name = $avatar?->store('', 'avatars');
+        if ($avatar && ! $name) {
+            throw ValidationException::withMessages(['avatar' => 'The avatar could not be saved. Try again.']);
+        }
+
+        $previous = null;
+        try {
+            $user = DB::transaction(function () use ($account, $email, $emailChanged, $fields, $name, &$previous) {
+                $current = User::lockForUpdate()->findOrFail($account->id);
+                if ($email !== null && ($current->email !== $account->email || $current->password !== $account->password)) {
+                    throw ValidationException::withMessages(['email' => 'Your account changed. Reload your profile and try again.']);
+                }
+
+                $current->fill($fields);
+                if ($emailChanged) {
+                    Password::deleteToken($current);
+                    $current->forceFill([
+                        'email' => $email,
+                        'email_verified_at' => null,
+                        'remember_token' => Str::random(60),
+                    ]);
+                }
+                if ($name) {
+                    $previous = $current->avatar_url;
+                    $current->avatar_url = Storage::disk('avatars')->url($name);
+                }
+                $current->save();
+                if ($emailChanged) {
+                    Password::deleteToken($current);
+                }
+
+                return $current;
+            }, 3);
+        } catch (Throwable $exception) {
+            if ($name) {
+                Storage::disk('avatars')->delete($name);
+            }
+            if ($emailChanged && $exception instanceof UniqueConstraintViolationException) {
+                throw ValidationException::withMessages(['email' => 'This email is already in use.']);
+            }
+            throw $exception;
+        }
+
+        if ($name && str_starts_with($previous ?? '', '/uploads/avatars/')) {
+            Storage::disk('avatars')->delete(basename($previous));
+        }
+
+        if ($emailChanged) {
+            Auth::setUser($user);
+            $user->clearDatabaseSessions($request->session()->getId());
+            $request->session()->regenerate(true);
+            Inertia::clearHistory();
+        }
 
         return back()->with('success', 'Profile updated.');
     }
@@ -98,20 +169,30 @@ class AccountController extends Controller
     public function changePassword(AccountRequest $request): RedirectResponse
     {
         $user = $request->user();
-        $user->forceFill(['password' => $request->validated('password'), 'remember_token' => Str::random(60)])->save();
-        $this->clearSessions($user, $request->session()->getId());
-        $request->session()->regenerate();
+        $this->replacePassword($user, $request->validated('password'), $user->password);
+        $user->clearDatabaseSessions($request->session()->getId());
+        $request->session()->regenerate(true);
 
         return back()->with('success', 'Password updated.');
     }
 
-    private function clearSessions(User $user, ?string $except = null): void
+    private function replacePassword(User $user, string $password, ?string $expected = null): void
     {
-        if (config('session.driver') === 'database') {
-            DB::connection(config('session.connection'))->table(config('session.table'))
-                ->where('user_id', $user->id)
-                ->when($except, fn ($query) => $query->where('id', '<>', $except))
-                ->delete();
-        }
+        DB::transaction(function () use ($user, $password, $expected) {
+            $current = User::lockForUpdate()->findOrFail($user->id);
+            if ($expected !== null && $current->password !== $expected) {
+                throw ValidationException::withMessages(['current_password' => 'Your password changed. Try again.']);
+            }
+
+            $current->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
+        }, 3);
+    }
+
+    private function finishSignIn(Request $request, User $user): RedirectResponse
+    {
+        $request->session()->regenerate(true);
+        Inertia::clearHistory();
+
+        return $this->dashboard()->with(['success' => "Welcome, {$user->name}", 'study_motion' => 'enter']);
     }
 }

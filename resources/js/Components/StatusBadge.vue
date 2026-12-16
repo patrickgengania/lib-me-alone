@@ -4,7 +4,8 @@ const props = defineProps({ status: String });
 const styles = {
     active: ['Active', 'green'], available: ['Available', 'green'], returned: ['Returned', 'green'],
     borrowed: ['On loan', 'blue'], pending: ['Pending', 'amber'], overdue: ['Overdue', 'red'],
-    rejected: ['Rejected', 'red'], cancelled: ['Cancelled', 'gray'], inactive: ['Inactive', 'gray'],
+    rejected: ['Rejected', 'red'], lost: ['Lost', 'red'], cancelled: ['Cancelled', 'gray'], inactive: ['Inactive', 'gray'],
+    Missing: ['Missing', 'amber'], Lost: ['Lost', 'red'], Retired: ['Retired', 'gray'],
     unavailable: ['Unavailable', 'gray'],
 };
 const display = computed(() => styles[props.status] || [props.status, 'gray']);

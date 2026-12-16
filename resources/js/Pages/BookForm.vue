@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { Link, useForm } from '@inertiajs/vue3';
 import AppShell from '../Components/AppShell.vue';
 import BookCover from '../Components/BookCover.vue';
@@ -38,9 +38,42 @@ const form = useForm({
     tags: props.book?.tags || '',
     catalog_rating: props.book?.catalog_rating ?? '',
 });
+const lookupState = ref('');
+const lookingUp = ref(false);
+let lastLookup = '';
+async function lookup(force = false) {
+    const isbn = form.isbn.replace(/[\s-]+/g, '').toUpperCase();
+    if (!/^(?:\d{9}[\dX]|\d{13})$/.test(isbn) || lookingUp.value || (!force && isbn === lastLookup)) return;
+
+    lastLookup = isbn;
+    lookingUp.value = true;
+    lookupState.value = 'Looking up ISBN…';
+    try {
+        const response = await fetch('/admin/books/isbn-lookup?' + new URLSearchParams({ isbn }), {
+            headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) throw new Error();
+        const metadata = await response.json();
+        if (form.isbn.replace(/[\s-]+/g, '').toUpperCase() !== isbn) return;
+        for (const key of ['title', 'author', 'publisher', 'publication_year', 'description', 'pages']) {
+            if (!form[key] && metadata[key]) form[key] = metadata[key];
+        }
+        lookupState.value = 'Metadata found. Review the details before saving.';
+    } catch {
+        lookupState.value = 'ISBN lookup found no metadata. Enter the details manually or retry.';
+    } finally {
+        lookingUp.value = false;
+    }
+}
+
 function submit() {
-    form.transform((data) => ({ ...data, ...(editing.value ? { _method: 'patch' } : {}) }))
-        .post(editing.value ? returnTo.value : '/admin/books', { forceFormData: true, preserveScroll: true });
+    form.transform((data) => {
+        if (!editing.value) return data;
+        const { quantity, ...details } = data;
+        return Number(quantity) === props.book.quantity
+            ? { ...details, _method: 'patch' }
+            : { ...details, quantity, expected_quantity: props.book.quantity, _method: 'patch' };
+    }).post(editing.value ? returnTo.value : '/admin/books', { forceFormData: true, preserveScroll: true });
 }
 </script>
 
@@ -55,7 +88,11 @@ function submit() {
                 <div class="grid gap-4 sm:grid-cols-2">
                     <FormField id="title" v-model="form.title" label="Title" maxlength="180" :error="form.errors.title" required class="sm:col-span-2" />
                     <FormField id="author" v-model="form.author" label="Author" maxlength="160" :error="form.errors.author" required />
-                    <FormField id="isbn" v-model="form.isbn" label="ISBN" maxlength="25" hint="ISBN-10 or ISBN-13. Hyphens are accepted." :error="form.errors.isbn" required />
+                    <div @focusout="!editing && lookup()">
+                        <FormField id="isbn" v-model="form.isbn" label="ISBN" maxlength="25" hint="ISBN-10 or ISBN-13. Hyphens are accepted." :error="form.errors.isbn" required />
+                        <button type="button" class="record-link" :disabled="lookingUp" @click="lookup(true)">Look up ISBN</button>
+                        <p v-if="lookupState" class="text-sm text-muted" role="status">{{ lookupState }}</p>
+                    </div>
                     <FormField id="publisher" v-model="form.publisher" label="Publisher" maxlength="160" :error="form.errors.publisher" required />
                     <FormField id="publication_year" v-model="form.publication_year" type="number" label="Publication year" min="1" :max="new Date().getFullYear() + 1" :error="form.errors.publication_year" required />
                     <div class="sm:col-span-2">
@@ -76,7 +113,8 @@ function submit() {
             <div class="grid gap-5">
                 <section class="panel space-y-4 p-5 sm:p-6">
                     <h2 class="section-title">Inventory</h2>
-                    <FormField id="quantity" v-model="form.quantity" type="number" label="Total copies" min="0" max="100000" :error="form.errors.quantity" required />
+                    <FormField id="quantity" v-model="form.quantity" type="number" label="Total copies" :min="book?.quantity ?? 0" max="100000" :error="form.errors.quantity" required />
+                    <Link v-if="editing" :href="returnTo" class="record-link">Retire specific barcodes in book details</Link>
                     <FormField id="status" v-model="form.status" label="Catalog status" :options="statusOptions" hint="Inactive titles are hidden from the member catalog." :error="form.errors.status" required />
                 </section>
                 <section class="panel space-y-4 p-5 sm:p-6">

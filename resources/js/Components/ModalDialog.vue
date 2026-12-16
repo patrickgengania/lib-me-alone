@@ -1,9 +1,10 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue';
+import { onMounted, ref, useId, watch } from 'vue';
 import Icon from './Icon.vue';
 const props = defineProps({ open: Boolean, title: String, busy: Boolean });
 const emit = defineEmits(['close']);
 const dialog = ref(null);
+const titleId = useId();
 let trigger;
 
 function sync() {
@@ -23,10 +24,10 @@ function close() {
 </script>
 
 <template>
-    <dialog ref="dialog" class="modal-dialog" aria-labelledby="dialog-title" @cancel.prevent="close" @click.self="close">
+    <dialog ref="dialog" class="modal-dialog" :aria-labelledby="titleId" @cancel.prevent="close" @click.self="close">
         <div class="p-5 sm:p-6">
             <div class="mb-4 flex items-center justify-between gap-3">
-                <h2 id="dialog-title" class="text-xl font-semibold">{{ title }}</h2>
+                <h2 :id="titleId" class="text-xl font-semibold">{{ title }}</h2>
                 <button type="button" class="icon-button" :disabled="busy" aria-label="Close dialog" autofocus @click="close"><Icon name="close" /></button>
             </div>
             <slot />

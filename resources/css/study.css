@@ -74,18 +74,25 @@
 .study-session-badge[data-active="true"] { background: var(--study-green); color: var(--color-success); }
 .study-auth-control { border: 1px solid var(--study-gold); background: #282016; color: var(--color-gold); }
 .study-auth-control:hover { background: var(--color-accent-panel); }
-.study-navigation {
-    position: absolute;
-    inset: 100% auto auto 0;
-    z-index: 30;
-    width: min(16rem, calc(100vw - 2rem));
-    max-height: calc(100dvh - 4rem);
-    overflow-y: auto;
-    padding: .375rem;
-    border: 1px solid var(--study-rule);
-    border-radius: .375rem;
+.study-navigation.modal-dialog {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(22rem, calc(100% - 2.5rem));
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    overscroll-behavior: contain;
+    border-width: 0 1px 0 0;
+    border-color: var(--study-rule);
+    border-radius: 0;
     background: var(--study-green);
-    box-shadow: 0 8px 18px #090604a0;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .study-navigation[open] { animation: study-navigation-enter 180ms ease-out; }
+}
+@keyframes study-navigation-enter {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(0); }
 }
 .study-titleline { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .study-titleline h1 { font: normal clamp(2.15rem, 4.1vw, 3.7rem)/1 Georgia, serif; letter-spacing: -.04em; }

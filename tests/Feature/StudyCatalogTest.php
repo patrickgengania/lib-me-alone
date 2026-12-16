@@ -65,4 +65,45 @@ class StudyCatalogTest extends TestCase
         ])->assertSessionHasErrors(['rating', 'finished_on', 'status']);
         $this->assertDatabaseEmpty('reading_entries');
     }
+
+    public function test_reading_room_lists_are_private_and_follow_existing_reading_statuses(): void
+    {
+        [$member, $other] = User::factory()->count(2)->create()->all();
+        [$current, $finished] = Book::factory()->count(2)->create()->all();
+
+        $this->get('/reading-room')->assertRedirect('/login');
+        $this->actingAs($member)->patch("/user/books/{$current->id}/reading", ['status' => 'reading'])->assertSessionHas('success');
+        $this->patch("/user/books/{$finished->id}/reading", ['status' => 'finished', 'review' => 'My finished book.'])->assertSessionHas('success');
+        $this->patch("/user/books/{$finished->id}/saved", ['list' => 'favorite', 'enabled' => true])->assertSessionHas('success');
+        $this->patch("/user/books/{$current->id}/saved", ['list' => 'reading_list', 'enabled' => true])->assertSessionHas('success');
+
+        $this->get('/reading-room')->assertInertia(fn (Assert $page) => $page->component('ReadingRoom')
+            ->where('shelf', 'reading')->has('books.data', 1)->where('books.data.0.id', $current->id)
+            ->where('books.data.0.is_on_reading_list', true));
+        $this->get('/reading-room?shelf=finished')->assertInertia(fn (Assert $page) => $page
+            ->has('books.data', 1)->where('books.data.0.reading_entries.0.review', 'My finished book.'));
+        $this->get('/reading-room?shelf=favorites')->assertInertia(fn (Assert $page) => $page
+            ->has('books.data', 1)->where('books.data.0.id', $finished->id)->where('books.data.0.is_favorite', true));
+
+        $this->actingAs($other)->get('/reading-room?shelf=favorites')->assertInertia(fn (Assert $page) => $page->has('books.data', 0));
+        $this->get('/reading-room?shelf=finished')->assertInertia(fn (Assert $page) => $page->has('books.data', 0));
+    }
+
+    public function test_staff_can_manage_their_own_reading_lists_without_exposing_them_to_members(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = User::factory()->create();
+        $book = Book::factory()->create(['status' => 'inactive']);
+
+        $this->actingAs($admin)->patch("/admin/books/{$book->id}/saved", ['list' => 'favorite', 'enabled' => true])
+            ->assertSessionHas('success');
+        $this->get('/admin/books?show=favorites')->assertInertia(fn (Assert $page) => $page
+            ->has('books.data', 1)->where('books.data.0.id', $book->id)->where('books.data.0.is_favorite', true));
+        $this->get('/reading-room?shelf=favorites')->assertInertia(fn (Assert $page) => $page
+            ->where('catalogUrl', '/admin/books')->has('books.data', 1));
+
+        $this->actingAs($member)->patch("/admin/books/{$book->id}/saved", ['list' => 'favorite', 'enabled' => true])
+            ->assertForbidden();
+        $this->get('/reading-room?shelf=favorites')->assertInertia(fn (Assert $page) => $page->has('books.data', 0));
+    }
 }

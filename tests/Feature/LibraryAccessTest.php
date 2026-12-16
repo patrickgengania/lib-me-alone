@@ -40,7 +40,7 @@ class LibraryAccessTest extends TestCase
                 ->where('books.data.0.reading_entries.0.review', 'Private review.')
                 ->missing('books.data.0.librarian_notes'));
         $this->followingRedirects()->post('/logout')->assertInertia(fn (Assert $page) => $page
-            ->component('Books')->where('auth.user', null)->missing('books.data.0.reading_entries'));
+            ->component('Auth')->where('mode', 'login')->where('auth.user', null));
 
         $this->followingRedirects()->post('/login', ['email' => $admin->email, 'password' => 'password'])
             ->assertInertia(fn (Assert $page) => $page->component('Books')->where('admin', true)->has('books.data', 2)

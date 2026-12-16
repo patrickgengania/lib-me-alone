@@ -26,7 +26,7 @@ function submit() {
     };
     form.transform((data) => Object.fromEntries(fields[props.mode].map((key) => [key, data[key]])))
         .post(view.value.url, {
-            viewTransition: props.mode === 'login' ? studyViewTransition('enter') : false,
+            viewTransition: ['login', 'register'].includes(props.mode) ? studyViewTransition('enter') : false,
             onError: () => form.reset('password', 'password_confirmation'),
         });
 }
@@ -51,6 +51,16 @@ function submit() {
                 </div>
                 <SubmitButton :busy="form.processing" :busy-label="mode === 'login' ? 'Entering the study…' : 'Submitting…'" :icon="mode === 'login' ? 'quill' : undefined" class="mt-4 w-full">{{ view.action }}</SubmitButton>
             </form>
+            <div v-if="mode === 'login' || mode === 'register'" class="mt-4">
+                <component :is="$page.props.googleSignIn ? 'a' : 'button'"
+                    :href="$page.props.googleSignIn ? '/auth/google' : undefined"
+                    :type="$page.props.googleSignIn ? undefined : 'button'"
+                    :disabled="!$page.props.googleSignIn" class="google-sign-in">
+                    <img :src="'/images/google-g.png'" alt="" width="18" height="18">
+                    <span>Continue with Google</span>
+                </component>
+                <p v-if="!$page.props.googleSignIn" class="mt-2 text-xs text-muted">Google sign-in is awaiting setup.</p>
+            </div>
             <div class="mt-5 border-t border-line pt-4 text-sm text-muted">
                 <template v-if="mode === 'login'">New to Lib Me Alone? <Link href="/register" class="record-link">Create an account</Link></template>
                 <template v-else><Link href="/login" class="record-link gap-2 pl-0"><Icon name="left" :size="16" /> Back to sign in</Link></template>
@@ -58,3 +68,23 @@ function submit() {
         </section>
     </AppShell>
 </template>
+
+<style scoped>
+.google-sign-in {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid #8e918f;
+    border-radius: 4px;
+    background: #131314;
+    color: #e3e3e3;
+    font: 500 14px/20px "Google Sans", Arial, sans-serif;
+}
+
+.google-sign-in[href]:hover { background: #252526; }
+.google-sign-in:disabled { opacity: .65; }
+</style>

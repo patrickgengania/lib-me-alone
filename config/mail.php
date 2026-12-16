@@ -1,5 +1,12 @@
 <?php
 
+$smtpHost = env('SMTP_HOST');
+$smtpUser = $smtpHost ? env('SMTP_USER') : env('MAIL_USERNAME');
+$smtpPassword = $smtpHost ? env('SMTP_PASS') : env('MAIL_PASSWORD');
+if (strtolower((string) ($smtpHost ?: env('MAIL_HOST'))) === 'smtp.gmail.com' && is_string($smtpPassword)) {
+    $smtpPassword = preg_replace('/\s+/', '', $smtpPassword);
+}
+
 return [
 
     /*
@@ -39,13 +46,19 @@ return [
 
         'smtp' => [
             'transport' => 'smtp',
-            'scheme' => env('MAIL_SCHEME'),
-            'url' => env('MAIL_URL'),
-            'host' => env('MAIL_HOST', '127.0.0.1'),
-            'port' => env('MAIL_PORT', 2525),
-            'username' => env('MAIL_USERNAME'),
-            'password' => env('MAIL_PASSWORD'),
-            'timeout' => null,
+            'scheme' => $smtpHost ? env('SMTP_SCHEME') : env('MAIL_SCHEME'),
+            'url' => $smtpHost ? null : env('MAIL_URL'),
+            'host' => $smtpHost ?: env('MAIL_HOST', '127.0.0.1'),
+            'port' => $smtpHost ? env('SMTP_PORT', 587) : env('MAIL_PORT', 2525),
+            'username' => $smtpUser,
+            'password' => $smtpPassword,
+            'timeout' => 10,
+            'require_tls' => (bool) $smtpUser,
+            'from' => [
+                'address' => env('SMTP_FROM_ADDRESS') ?: (filter_var($smtpHost ? $smtpUser : null, FILTER_VALIDATE_EMAIL)
+                    ?: env('MAIL_FROM_ADDRESS', 'hello@example.com')),
+                'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
+            ],
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 

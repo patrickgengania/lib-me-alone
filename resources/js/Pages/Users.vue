@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue';
+import { Link } from '@inertiajs/vue3';
 import ActionDialog from '../Components/ActionDialog.vue';
 import AppShell from '../Components/AppShell.vue';
 import DataTable from '../Components/DataTable.vue';
@@ -34,7 +35,11 @@ function toggle(user) {
         <section class="panel">
             <FilterBar url="/admin/users" :filters="filters" :fields="fields" placeholder="Name or email address" />
             <DataTable :columns="[['account', 'Account', filters.sort === 'name' ? 'ascending' : undefined], ['role', 'Role'], ['state', 'Status'], ['active_loans', 'Active loans'], ['joined', 'Joined'], ['actions', 'Actions']]" :rows="users.data" label="Library users">
-                <template #account="{ row }"><p class="font-semibold">{{ row.name }}</p><p class="mt-0.5 text-xs text-muted">{{ row.email }}</p></template>
+                <template #account="{ row }">
+                    <Link v-if="row.role === 'user'" :href="'/admin/users/' + row.id" class="record-link">{{ row.name }}</Link>
+                    <p v-else class="font-semibold">{{ row.name }}</p>
+                    <p class="mt-0.5 text-xs text-muted">{{ row.role === 'user' ? '#' + row.id + ' · ' : '' }}{{ row.email }}</p>
+                </template>
                 <template #role="{ row }">{{ row.role === 'admin' ? 'Administrator' : 'Library member' }}</template>
                 <template #state="{ row }"><StatusBadge :status="row.is_active ? 'active' : 'inactive'" /></template>
                 <template #joined="{ row }">{{ dateLabel(row.created_at) }}</template>

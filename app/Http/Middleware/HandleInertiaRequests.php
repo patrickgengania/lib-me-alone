@@ -2,7 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\GoogleIdentity;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Middleware;
 
@@ -16,7 +18,11 @@ class HandleInertiaRequests extends Middleware
 
         return [
             ...parent::share($request),
-            'auth' => ['user' => fn () => $request->user()?->only('id', 'name', 'email', 'role')],
+            'auth' => ['user' => fn () => $request->user()?->only('id', 'name', 'email', 'role', 'avatar_url')],
+            'googleSignIn' => fn () => GoogleIdentity::configured(),
+            'unreadNotifications' => fn () => $request->user()
+                ? DB::table('library_notifications')->where('user_id', $request->user()->id)->whereNull('read_at')->count()
+                : 0,
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

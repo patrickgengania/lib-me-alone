@@ -3,8 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\LibraryRequest;
+use App\Models\ActivityLog;
 use App\Models\Book;
+use App\Models\BookHold;
 use App\Models\Borrowing;
+use App\Models\Category;
+use App\Models\LibrarySetting;
 use App\Services\Circulation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,6 +18,25 @@ use Inertia\Response;
 
 class CirculationController extends Controller
 {
+    public function dashboard(LibraryRequest $request): Response
+    {
+        $today = Circulation::date()->toDateString();
+        $loans = Borrowing::where('status', 'borrowed');
+        $pending = Borrowing::where('status', 'pending');
+
+        return $this->listing($request, true, false, [
+            'stats' => [
+                'overdue' => (clone $loans)->where('due_date', '<', $today)->count(),
+                'due_soon' => $loans->whereBetween('due_date', [$today, Circulation::dueSoonThrough()->toDateString()])->count(),
+                'pending' => (clone $pending)->count(),
+                'low_stock' => Book::where('status', 'active')->where('available_quantity', '<=', 1)->count(),
+            ],
+            'oldestPending' => $pending->min('requested_at'),
+            'activity' => ActivityLog::with('actor:id,name')->latest('created_at')->latest('id')->limit(12)->get(),
+            'categories' => Category::withCount('books')->orderByDesc('books_count')->orderBy('name')->take(5)->get(),
+        ]);
+    }
+
     public function queue(LibraryRequest $request): Response
     {
         return $this->listing($request, true, false);
@@ -70,13 +93,13 @@ class CirculationController extends Controller
         return back()->with('success', 'Borrowing request cancelled.');
     }
 
-    private function listing(LibraryRequest $request, bool $admin, bool $history): Response
+    private function listing(LibraryRequest $request, bool $admin, bool $history, array $dashboard = []): Response
     {
         $filters = $request->validated();
         $statuses = $history ? Borrowing::CLOSED : Borrowing::OPEN;
         $status = $filters['status'] ?? null;
         $today = Circulation::date();
-        $records = Borrowing::with('book:id,title,author,isbn')
+        $records = Borrowing::with('book:id,title,author,isbn,cover_image', 'copy:id,barcode')
             ->whereIn('status', $statuses);
 
         if ($admin) {
@@ -86,7 +109,9 @@ class CirculationController extends Controller
         }
 
         if ($status === 'overdue' && ! $history) {
-            $records->where('status', 'borrowed')->whereDate('due_date', '<', $today);
+            $records->where('status', 'borrowed')->where('due_date', '<', $today->toDateString());
+        } elseif ($status === 'due_soon' && ! $history) {
+            $records->where('status', 'borrowed')->whereBetween('due_date', [$today->toDateString(), Circulation::dueSoonThrough()->toDateString()]);
         } elseif (in_array($status, $statuses)) {
             $records->where('status', $status);
         }
@@ -95,23 +120,31 @@ class CirculationController extends Controller
             $records->where(function ($match) use ($search, $admin) {
                 $match->whereHas('book', fn ($books) => $books->search($search));
                 if ($admin) {
-                    $match->orWhereHas('user', fn ($users) => $users->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"));
+                    $match->orWhereHas('copy', fn ($copies) => $copies->where('barcode', 'like', "%{$search}%"))
+                        ->orWhereHas('user', fn ($users) => $users->where('name', 'like', "%{$search}%")
+                            ->orWhere('email', 'like', "%{$search}%")->when(ctype_digit($search), fn ($query) => $query->orWhereKey((int) $search)));
                 }
             });
         }
 
         match ($filters['sort'] ?? 'newest') {
             'due' => $records->orderByRaw('CASE WHEN due_date IS NULL THEN 1 ELSE 0 END')->orderBy('due_date'),
-            'oldest' => $records->orderBy('request_date'),
-            default => $records->orderByDesc('request_date'),
+            'oldest' => $records->orderBy('request_date')->orderBy('requested_at')->orderBy('id'),
+            default => $records->orderByDesc('request_date')->orderByDesc('requested_at'),
         };
 
-        return Inertia::render('Borrowings', [
+        return Inertia::render($dashboard ? 'Dashboard' : 'Borrowings', [
+            ...$dashboard,
+            'librarySettings' => LibrarySetting::values(),
             'admin' => $admin,
             'history' => $history,
             'records' => $records->orderByDesc('id')->paginate(12)->withQueryString(),
             'filters' => (object) $filters,
             'today' => $today->toDateString(),
+            'holds' => ! $admin && ! $history ? BookHold::with('book:id,title')->where('user_id', $request->user()->id)
+                ->orderBy('id')->get()->map(fn (BookHold $hold) => [
+                    'id' => $hold->id, 'book' => $hold->book, ...$hold->pickupDetails(),
+                ]) : [],
         ]);
     }
 }

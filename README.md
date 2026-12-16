@@ -77,6 +77,18 @@ npm.cmd run dev
 
 Open [Lib Me Alone](http://127.0.0.1:8000/). To serve a compiled frontend, stop Vite and run `npm.cmd run build`. If serving with Apache, point its document root at the application's `public` directory and configure `APP_URL` to match that origin.
 
+Run the Laravel scheduler in a third terminal to expire pickup holds, advance waitlists, and send due-date reminders.
+
+```powershell
+php artisan schedule:work
+```
+
+### Continue with Google
+
+Create a Web application OAuth client in the [Google Auth Platform](https://console.cloud.google.com/auth/clients). Register `http://127.0.0.1:8000/auth/google/callback` as an authorized redirect URI for local development. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`. On another origin, update the authorized redirect URI and `GOOGLE_REDIRECT_URI` to match. If Google consent is in testing mode, add the accounts that will test sign-in.
+
+Existing members and administrators sign in with email once and use **Profile → Connect Google account**. New members can use **Continue with Google** directly.
+
 ### Default local administrator
 
 | Field | Value |
@@ -84,7 +96,7 @@ Open [Lib Me Alone](http://127.0.0.1:8000/). To serve a compiled frontend, stop 
 | Email | `admin@folio.test` |
 | Password | `FolioDesk!2026` |
 
-Use **Account settings → Change password** after signing in. For a shared or deployed instance, set `LIBRARY_ADMIN_EMAIL` and `LIBRARY_ADMIN_PASSWORD` before the first seed. The default password is available only in the local and test environments. Regular members create accounts through registration.
+Use these credentials on the local login page. For a shared instance, set `LIBRARY_ADMIN_EMAIL` to an address you control and `LIBRARY_ADMIN_PASSWORD` to a strong password before running `php artisan db:seed --class=AdminSeeder`.
 
 ### Password reset email
 
@@ -92,7 +104,9 @@ The development mailer writes reset emails to `storage/logs/laravel.log`. Reques
 
 ## Circulation rules
 
-A pending request does not reserve a copy. Approval assigns one available copy, begins the loan on the approval date, and sets a due date 14 calendar days later using the library time zone. Only the owner of a pending request can cancel it. Staff record returns and the system restores availability. Removing a title with pending requests or open loans is blocked. Book removal uses soft deletes to preserve historical records and their ISBNs.
+A pending request does not reserve a copy. Approval or desk checkout assigns a physical copy. In a title’s **Physical copies** section, staff can search by barcode and record missing, lost, found, or retired copies. Recording a loaned copy as lost closes the loan and records overdue fines through that day.
+
+**Settings** controls active-loan and outstanding-fine limits. **Users** → select a member to record desk payments or waive a balance. Members can open **Fines and receipts** to view their balance and print receipts.
 
 ## Test the application
 
@@ -110,7 +124,7 @@ CREATE DATABASE IF NOT EXISTS library_management_system_browser
     CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
-Stop Vite and build the assets first. Start a second Laravel server against the browser-test database in one terminal.
+Stop Vite and build the assets first. Start a second Laravel server against the browser-test database.
 
 ```powershell
 $env:DB_DATABASE = 'library_management_system_browser'
@@ -130,8 +144,8 @@ node tests/Browser/smoke.cjs
 
 Use `FOLIO_BROWSER_URL` to point the smoke test to a different test-server origin.
 
-## Further work
+## Circulation rules
 
-Loan approval and checkout happen together. A library that stages books for later pickup can add a separate pickup state, expiration rules, and due-date reminders.
+Approval starts a loan and assigns a specific physical copy. A ready hold reserves its copy until pickup, cancellation, or expiration. Staff can change the loan period, renewal limit, pickup window, and daily fine rate under **Settings**.
 
 See the [file inventory](PROJECT_FILES.md) and the [Dark Academia design system](design-system/folio-library/MASTER.md). The authentication flow uses [Laravel's password broker](https://laravel.com/docs/13.x/passwords).

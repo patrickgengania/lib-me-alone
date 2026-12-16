@@ -1,17 +1,18 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue';
-import { Link, router, usePage } from '@inertiajs/vue3';
+import { Link, router, useForm, usePage } from '@inertiajs/vue3';
 import ActionDialog from '../Components/ActionDialog.vue';
 import AppShell from '../Components/AppShell.vue';
 import EmptyState from '../Components/EmptyState.vue';
 import Icon from '../Components/Icon.vue';
+import FormErrors from '../Components/FormErrors.vue';
 import StudyEntryDialog from '../Components/StudyEntryDialog.vue';
 import StudyInspector from '../Components/StudyInspector.vue';
 import StudyShelf from '../Components/StudyShelf.vue';
 
 const props = defineProps({
     admin: Boolean, books: { type: Object, required: true }, categories: Array,
-    filters: Object, formats: Object, readingStatuses: Object, year: Number, catalogUrl: String,
+    filters: Object, formats: Object, readingStatuses: Object, year: Number, catalogUrl: String, savedSearches: Array,
 });
 const page = usePage();
 const signedIn = computed(() => Boolean(page.props.auth?.user));
@@ -24,8 +25,30 @@ const action = ref(null);
 const selected = computed(() => props.books.data.find((book) => book.id === activeId.value));
 const shows = computed(() => [
     ['', 'All books'], ...(signedIn.value ? Object.entries(props.readingStatuses) : []),
+    ['newly_added', 'Newly added (30 days)'],
+    ...(signedIn.value ? [['favorites', 'Favorites'], ['reading_list', 'Reading list']] : []),
+    ...(props.admin ? [['low_stock', 'Low stock']] : []),
     ['checked_out', 'Checked out'], ['available', 'Available'], ['unavailable', 'Unavailable'],
 ]);
+const searchName = useForm({ name: '' });
+const imported = useForm({ catalog: null });
+const importInput = ref(null);
+
+function saveSearch() {
+    searchName.transform((data) => ({ ...filters, ...data })).post('/user/saved-searches', {
+        preserveScroll: true, onSuccess: () => searchName.reset(),
+    });
+}
+function importCatalog() {
+    imported.post('/admin/books/import', {
+        preserveScroll: true,
+        onSuccess: () => {
+            imported.reset();
+            if (importInput.value) importInput.value.value = '';
+        },
+    });
+}
+
 const hasFilters = computed(() => Object.entries(props.filters).some(([key, value]) => key !== 'page' && value));
 
 watch(() => props.filters, (incoming) => {
@@ -63,7 +86,7 @@ function openAction(kind) {
     const book = selected.value;
     action.value = kind === 'borrow' ? {
         title: 'Request this book?',
-        description: 'Send a borrowing request for “' + book.title + '” to the library desk.',
+        description: 'Send a borrowing request for “' + book.title + '” to the library desk. Pending requests do not reserve a physical copy until approved.',
         label: 'Send request', url: base.value + '/' + book.id + '/borrow', method: 'post',
     } : {
         title: 'Remove book?',
@@ -82,6 +105,36 @@ function openAction(kind) {
             </div>
             <Link v-if="admin" href="/admin/books/create" class="study-button"><Icon name="plus" :size="16" />Add book</Link>
         </div>
+
+        <details v-if="admin" class="panel mb-4 p-4">
+            <summary class="cursor-pointer font-semibold">Import catalog CSV</summary>
+            <form class="mt-3 space-y-3" @submit.prevent="importCatalog">
+                <p class="text-sm text-muted">Use up to 500 rows with columns isbn, title, author, publisher, publication_year, description, category_id, and quantity.</p>
+                <p class="text-xs text-muted">Category IDs · {{ categories.map((category) => category.id + ' ' + category.name).join(', ') }}</p>
+                <FormErrors :errors="imported.errors" />
+                <label for="catalog-import" class="sr-only">Catalog CSV file</label>
+                <input id="catalog-import" ref="importInput" type="file" accept=".csv,text/csv" class="field" required @change="imported.catalog = $event.target.files[0] || null">
+                <button class="button button-primary" type="submit" :disabled="imported.processing">Import CSV</button>
+            </form>
+        </details>
+
+        <details v-else-if="signedIn" class="panel mb-4 p-4">
+            <summary class="cursor-pointer font-semibold">Saved searches</summary>
+            <form class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="saveSearch">
+                <div>
+                    <label for="saved-search-name" class="text-sm text-muted">Name this search</label>
+                    <input id="saved-search-name" v-model.trim="searchName.name" class="field" maxlength="100" required>
+                </div>
+                <button type="submit" class="button button-secondary" :disabled="searchName.processing">Save current search</button>
+                <FormErrors :errors="searchName.errors" />
+            </form>
+            <ul v-if="savedSearches?.length" class="mt-2 divide-y divide-line">
+                <li v-for="search in savedSearches" :key="search.id" class="flex flex-wrap items-center gap-2">
+                    <Link :href="catalogUrl" :data="search.filters" class="record-link">{{ search.name }}</Link>
+                    <button type="button" class="record-link text-danger" :aria-label="'Remove saved search ' + search.name" @click="router.delete('/user/saved-searches/' + search.id, { preserveScroll: true })">Remove</button>
+                </li>
+            </ul>
+        </details>
 
         <form class="study-controls" aria-label="Filter library books" @submit.prevent="filter()">
             <div class="study-filters">

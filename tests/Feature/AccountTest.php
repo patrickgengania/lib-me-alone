@@ -3,11 +3,17 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Rules\MailDomain;
 use Database\Seeders\AdminSeeder;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class AccountTest extends TestCase
@@ -16,6 +22,8 @@ class AccountTest extends TestCase
 
     public function test_registration_validates_input_and_creates_a_member_with_a_hashed_password(): void
     {
+        Mail::fake();
+        $this->partialMock(MailDomain::class)->shouldReceive('canReceiveMail')->with('example.test')->andReturn(true);
         $this->from('/register')->post('/register', [
             'email' => 'bad',
             'password' => 'short',
@@ -28,29 +36,38 @@ class AccountTest extends TestCase
 
         $user = User::where('email', 'mina@example.test')->firstOrFail();
         $this->assertAuthenticatedAs($user);
+        $this->assertNull($user->email_verified_at);
+        Mail::assertNothingSent();
         $this->assertSame('user', $user->role);
         $this->assertTrue(Hash::check('ReaderPass123!', $user->password));
     }
 
     public function test_invalid_login_remember_me_and_logout(): void
     {
+        Mail::fake();
         $user = User::factory()->create();
 
         $this->from('/login')->post('/login', ['email' => $user->email, 'password' => 'incorrect'])
             ->assertRedirect('/login')->assertSessionHasErrors('email');
         $this->assertGuest();
+        Mail::assertNothingSent();
 
         $this->post('/login', ['email' => $user->email, 'password' => 'password', 'remember' => true])
-            ->assertRedirect('/')->assertCookie(auth()->guard()->getRecallerName())->assertSessionHas('study_motion', 'enter');
+            ->assertRedirect('/')->assertCookie(auth()->guard()->getRecallerName())
+            ->assertSessionHas('study_motion', 'enter')->assertSessionHas('success', "Welcome, {$user->name}");
         $this->assertAuthenticatedAs($user);
+        Mail::assertNothingSent();
 
-        $this->post('/logout')->assertRedirect('/')->assertSessionHas('success', 'Leaving the study — session closed');
+        $this->post('/logout')->assertRedirect('/login')
+            ->assertSessionHas('success', 'See you again!')
+            ->assertSessionHas('study_motion', 'exit');
         $this->assertGuest();
         $this->get('/user/dashboard')->assertRedirect('/login');
     }
 
     public function test_seeded_admin_and_member_routes_are_separate(): void
     {
+        Mail::fake();
         $this->seed(AdminSeeder::class);
         $this->seed(AdminSeeder::class);
         $this->assertDatabaseCount('users', 1);
@@ -58,8 +75,10 @@ class AccountTest extends TestCase
         $this->post('/login', ['email' => 'admin@folio.test', 'password' => 'FolioDesk!2026'])
             ->assertRedirect('/');
         $this->get('/dashboard')->assertRedirect('/');
+        $this->get('/admin/dashboard')->assertOk();
+        Mail::assertNothingSent();
         $this->get('/user/books')->assertForbidden();
-        $this->post('/logout')->assertRedirect('/');
+        $this->post('/logout')->assertRedirect('/login');
 
         $this->actingAs(User::factory()->create());
         $this->get('/admin/dashboard')->assertForbidden();
@@ -68,6 +87,7 @@ class AccountTest extends TestCase
 
     public function test_admin_can_deactivate_and_reactivate_a_member(): void
     {
+        Mail::fake();
         $admin = User::factory()->create(['role' => 'admin']);
         $user = User::factory()->create();
         $url = "/admin/users/{$user->id}";
@@ -103,6 +123,62 @@ class AccountTest extends TestCase
         $this->post('/reset-password', $details)->assertRedirect('/login');
         $this->assertTrue(Hash::check($details['password'], $user->fresh()->password));
         $this->from('/reset-password/example')->post('/reset-password', $details)->assertSessionHasErrors('email');
+    }
+
+    public function test_email_validation_rejects_undeliverable_domains_and_duplicate_addresses(): void
+    {
+        Mail::fake();
+        $dns = $this->partialMock(MailDomain::class);
+        $dns->shouldReceive('canReceiveMail')->with('no-mail.test')->andReturn(false);
+        User::factory()->create(['email' => 'existing@example.test']);
+        $data = ['name' => 'New Reader', 'password' => 'ReaderPass123!', 'password_confirmation' => 'ReaderPass123!'];
+
+        $this->post('/register', $data + ['email' => 'reader@no-mail.test'])->assertSessionHasErrors('email');
+        $this->post('/register', $data + ['email' => 'EXISTING@example.test'])->assertSessionHasErrors('email');
+        $this->assertDatabaseCount('users', 1);
+        Mail::assertNothingSent();
+    }
+
+    public function test_email_changes_require_password_and_apply_without_an_email_code(): void
+    {
+        Mail::fake();
+        $this->partialMock(MailDomain::class)->shouldReceive('canReceiveMail')->with('example.test')->andReturn(true);
+        $user = User::factory()->create(['email' => 'current@example.test', 'role' => 'admin']);
+        $oldResetToken = Password::createToken($user);
+        $this->actingAs($user)->get('/profile')->assertInertia(fn (Assert $page) => $page->component('Profile'));
+        $data = ['name' => $user->name, 'email' => 'next@example.test'];
+        $this->patch('/profile', $data)->assertSessionHasErrors('current_password');
+        $this->patch('/profile', $data + ['current_password' => 'password'])->assertSessionHas('success');
+
+        $this->assertAuthenticatedAs($user);
+        $this->assertSame('next@example.test', $user->fresh()->email);
+        $this->assertNull($user->fresh()->email_verified_at);
+        $this->assertFalse(Password::tokenExists($user, $oldResetToken));
+        Mail::assertNothingSent();
+    }
+
+    public function test_profile_saves_private_fields_and_replaces_valid_avatars(): void
+    {
+        Storage::fake('avatars', ['url' => '/uploads/avatars']);
+        $user = User::factory()->create();
+        $data = ['name' => 'New Name', 'display_name' => 'Reader', 'phone' => '+1 123 4567', 'student_id' => 'S-001',
+            'bio' => 'A reader.', 'favorite_genre' => 'Mystery'];
+
+        $this->actingAs($user)->patch('/profile', $data + ['avatar' => UploadedFile::fake()->create('script.php', 1, 'text/plain')])
+            ->assertSessionHasErrors('avatar');
+        $this->patch('/profile', $data + ['avatar' => UploadedFile::fake()->image('portrait.png')->size(2049)])
+            ->assertSessionHasErrors('avatar');
+        $this->patch('/profile', $data + ['avatar' => UploadedFile::fake()->image('portrait.png')])->assertSessionHas('success');
+
+        $this->assertDatabaseHas('users', ['id' => $user->id, ...$data]);
+        $original = $user->fresh()->avatar_url;
+        Storage::disk('avatars')->assertExists(basename($original));
+        $this->actingAs($user->fresh())->get('/profile')->assertInertia(fn (Assert $page) => $page->where('profile.student_id', 'S-001')
+            ->where('auth.user.avatar_url', $original)->missing('auth.user.phone')->missing('auth.user.bio'));
+
+        $this->patch('/profile', $data + ['avatar' => UploadedFile::fake()->createWithContent('new.jpg', file_get_contents(public_path('images/study-covers/9780141439846.jpg')))])->assertSessionHas('success');
+        Storage::disk('avatars')->assertMissing(basename($original));
+        Storage::disk('avatars')->assertExists(basename($user->fresh()->avatar_url));
     }
 
     public function test_member_can_update_profile_and_must_confirm_current_password(): void
