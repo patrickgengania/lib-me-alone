@@ -19,14 +19,16 @@ async function login(page, email, secret) {
     await page.waitForURL(base + '/');
     await page.getByRole('button', { name: 'Log Out', exact: true }).waitFor();
 }
-async function verifyTheme(page) {
+async function verifyTheme(page, mode = 'dark') {
     await page.locator('.study-mantel').waitFor();
     const theme = await page.evaluate(() => ({
         background: getComputedStyle(document.documentElement).backgroundColor,
+        colorScheme: getComputedStyle(document.querySelector('.study-frame')).colorScheme,
         banner: getComputedStyle(document.querySelector('.study-mantel')).backgroundImage,
         headerFirst: document.querySelector('.study-header').nextElementSibling.matches('.study-mantel'),
     }));
-    assert.equal(theme.background, 'rgb(28, 21, 18)');
+    assert.equal(theme.background, mode === 'dark' ? 'rgb(28, 21, 18)' : 'rgb(247, 241, 231)');
+    assert.equal(theme.colorScheme, mode);
     assert.match(theme.banner, /study-mantel/);
     assert.ok(theme.headerFirst, 'The top bar must precede the mantel');
 }
@@ -196,11 +198,35 @@ async function verifyLayout(page, routes, widths) {
         await reader.getByRole('link', { name: /Notifications/ }).click();
         await reader.getByText('Your loan for ' + title + ' was approved.').waitFor();
         assert.equal(await reader.getByRole('button', { name: 'Request to borrow' }).count(), 0);
+        await reader.goto(base + '/user/dashboard');
+        const returnBook = reader.getByRole('button', { name: 'Return Book', exact: true });
+        await returnBook.click();
+        const returnDialog = reader.getByRole('dialog', { name: 'Are you sure you want to return this book early?' });
+        await returnDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await returnDialog.waitFor({ state: 'hidden' });
+        await returnBook.click();
+        await returnDialog.getByRole('button', { name: 'Confirm Return', exact: true }).click();
+        await reader.getByText('Return requested', { exact: true }).waitFor();
+        assert.equal(await returnBook.count(), 0);
+        await reader.goto(base + '/user/books/' + bookId);
+        await reader.getByText('0 copies available').waitFor();
+        await staff.goto(base + '/admin/dashboard');
+        const returnsCard = staff.getByRole('link', { name: /1 Returns to Check In/ });
+        await returnsCard.getByText(/Oldest/).waitFor();
+        await returnsCard.click();
+        await staff.waitForURL((url) => url.pathname === '/admin/borrowings'
+            && url.searchParams.get('status') === 'return_requested' && url.searchParams.get('sort') === 'oldest');
+        await staff.getByRole('columnheader', { name: 'Return requested', exact: true }).waitFor();
         await staff.getByRole('button', { name: 'Mark ' + title + ' returned' }).click();
         await staff.getByRole('button', { name: 'Mark returned', exact: true }).click();
         await staff.getByText('Book marked as returned.').waitFor();
+        await staff.goto(base + '/admin/dashboard');
+        await staff.getByRole('link', { name: /0 Returns to Check In/ }).waitFor();
         await reader.goto(base + '/user/borrowing-history');
         await reader.getByText(title, { exact: true }).waitFor();
+        await reader.getByText('Returned Early', { exact: true }).waitFor();
+        await staff.goto(base + '/admin/borrowing-history?status=returned');
+        await staff.getByText('Returned Early', { exact: true }).waitFor();
 
         await reader.goto(base + '/user/books/' + bookId);
         await reader.getByRole('button', { name: 'Request to borrow' }).click();
@@ -242,13 +268,20 @@ async function verifyLayout(page, routes, widths) {
         await reader.setViewportSize({ width: 375, height: 812 });
         await reader.goto(base + '/user/books');
         await reader.screenshot({ path: path.join(os.tmpdir(), 'catalog-mobile.png'), fullPage: true });
+        await reader.getByRole('button', { name: 'Switch to light mode', exact: true }).click();
+        await verifyTheme(reader, 'light');
+        await reader.reload();
+        await verifyTheme(reader, 'light');
         await reader.getByRole('button', { name: 'Log Out', exact: true }).click();
         await reader.waitForURL(base + '/login');
-        await verifyTheme(reader);
+        await verifyTheme(reader, 'light');
         await reader.getByRole('heading', { name: 'Enter the Study', exact: true }).waitFor();
         const blocked = await reader.goto(base + '/admin/books');
         assert.ok(blocked.url().endsWith('/login'));
         await login(reader, updatedMember, password);
+        await verifyTheme(reader, 'light');
+        await reader.getByRole('button', { name: 'Switch to dark mode', exact: true }).click();
+        await verifyTheme(reader);
         assert.equal((await reader.goto(base + '/admin/dashboard')).status(), 403);
         assert.equal((await staff.goto(base + '/user/dashboard')).status(), 403);
         await staff.goto(base + '/admin/books');

@@ -9,14 +9,29 @@ export function dateLabel(value) {
     return value ? dateFormatter.format(new Date(value)) : '—';
 }
 
-export function timestampLabel(value) {
+export function timestampLabel(value, timeZone) {
     if (!value) return '—';
-    return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+    return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone })
         .format(new Date(value.includes(' ') ? value.replace(' ', 'T') + 'Z' : value));
 }
 
 export function loanStatus(record, today) {
-    return record.status === 'borrowed' && record.due_date && record.due_date < today ? 'overdue' : record.status;
+    return record.return_status || (isOverdue(record, today) ? 'overdue' : record.status);
+}
+
+export function isOverdue(record, today) {
+    return record.status === 'borrowed' && Boolean(record.due_date) && record.due_date < today;
+}
+
+export function returnRequestAction(record, today) {
+    return {
+        title: record.due_date && today < record.due_date
+            ? 'Are you sure you want to return this book early?'
+            : 'Are you sure you want to return this book?',
+        description: `Bring “${record.book.title}” to the library desk. Staff will complete your return when they receive the book.`,
+        label: 'Confirm Return',
+        url: `/user/borrowings/${record.id}/request-return`,
+    };
 }
 
 export const sortByDate = [['newest', 'Newest first'], ['oldest', 'Oldest first']];

@@ -91,6 +91,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/saved-searches', [MemberLibraryController::class, 'saveSearch'])->name('searches.store');
         Route::delete('/saved-searches/{search}', [MemberLibraryController::class, 'deleteSearch'])->name('searches.destroy');
         Route::patch('/borrowings/{borrowing}/renew', [MemberLibraryController::class, 'renew'])->name('borrowings.renew');
+        Route::patch('/borrowings/{borrowing}/request-return', [CirculationController::class, 'requestReturn'])->name('borrowings.request-return');
         Route::patch('/books/{book}/reading', [StudyController::class, 'saveReading'])->name('books.reading');
         Route::post('/books/{book}/borrow', [CirculationController::class, 'store'])->name('borrowings.store');
         Route::get('/borrowings', [CirculationController::class, 'current'])->name('borrowings.index');

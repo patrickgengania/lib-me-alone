@@ -30,6 +30,8 @@ const catalog = computed(() => {
 const menu = ref(false);
 const profileOpen = ref(false);
 const profileButton = ref(null);
+const lightMode = ref(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light');
+const themeAction = computed(() => lightMode.value ? 'Switch to dark mode' : 'Switch to light mode');
 const logout = useForm({});
 const { start: startNotificationPoll, stop: stopNotificationPoll } = usePoll(30000, { only: ['unreadNotifications'] }, { autoStart: false });
 watch(user, (account) => account ? startNotificationPoll() : stopNotificationPoll(), { immediate: true });
@@ -46,6 +48,18 @@ const links = computed(() => [
     [base.value + '/borrowing-history', 'Borrowing history', 'history'],
     ...(user.value?.role === 'user' ? [['/user/fines', 'Fines and receipts', 'clipboard']] : []),
 ]);
+
+function toggleTheme() {
+    lightMode.value = !lightMode.value;
+    const theme = lightMode.value ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]').content = lightMode.value ? '#f7f1e7' : '#1C1512';
+    try {
+        localStorage.setItem('folio-theme', theme);
+    } catch {
+        // The selected mode still applies to this visit.
+    }
+}
 
 function resetProfile(event) {
     if (!event.currentTarget.contains(event.relatedTarget)) profileOpen.value = false;
@@ -89,6 +103,9 @@ function leaveStudy() {
                     <span class="study-session-badge" :data-active="Boolean(user)">
                         <span aria-hidden="true" />{{ user ? 'Active' : 'Guest' }}
                     </span>
+                    <button type="button" class="icon-button" :aria-label="themeAction" :title="themeAction" @click="toggleTheme">
+                        <Icon :name="lightMode ? 'moon' : 'sun'" :size="18" />
+                    </button>
                     <Link v-if="user" href="/notifications" class="icon-button relative" :aria-label="'Notifications' + (page.props.unreadNotifications ? ' (' + page.props.unreadNotifications + ' unread)' : '')">
                         <Icon name="bell" :size="18" />
                         <span v-if="page.props.unreadNotifications" class="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-accent-panel px-1 text-center text-xs text-gold" aria-hidden="true">{{ Math.min(99, page.props.unreadNotifications) }}</span>

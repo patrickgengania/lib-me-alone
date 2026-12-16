@@ -47,6 +47,19 @@ class Circulation
         }, 3);
     }
 
+    public function requestReturn(Borrowing $loan): void
+    {
+        DB::transaction(function () use ($loan) {
+            $loan = Borrowing::lockForUpdate()->findOrFail($loan->id);
+            $this->ensure($loan->status === 'borrowed', 'Only an active loan can be returned.');
+            $this->ensure($loan->return_requested_at === null, 'A return has already been requested for this loan.');
+
+            $loan->update(['return_requested_at' => now()]);
+            LibraryNotifications::staff("return-request:{$loan->id}", "{$loan->user->name} requested to return {$loan->book->title}.",
+                route('admin.borrowings.index', ['status' => 'return_requested'], absolute: false));
+        }, 3);
+    }
+
     public function transition(Borrowing $borrowing, string $action, ?string $reason = null): void
     {
         DB::transaction(function () use ($borrowing, $action, $reason) {
@@ -112,7 +125,11 @@ class Circulation
             $this->ensure($loan->renewals < (int) $settings['max_renewals'], 'The renewal limit for this loan has been reached.');
             $this->ensure(! $book->holds()->whereIn('user_id', User::where('is_active', true)->select('id'))->exists(),
                 'This title has an active hold.');
-            $loan->update(['renewals' => $loan->renewals + 1, 'due_date' => $loan->due_date->addDays((int) $settings['loan_days'])]);
+            $loan->update([
+                'original_due_date' => $loan->renewals === 0 ? $loan->due_date : $loan->original_due_date,
+                'renewals' => $loan->renewals + 1,
+                'due_date' => $loan->due_date->copy()->addDays((int) $settings['loan_days']),
+            ]);
         }, 3);
     }
 
@@ -195,9 +212,10 @@ class Circulation
         $copy->update(['status' => BookCopy::LOANED]);
         $hold?->delete();
         $date = self::date();
+        $dueDate = $date->copy()->addDays((int) $settings['loan_days']);
         $loan->update([
             'status' => 'borrowed', 'approved_date' => $date, 'borrowed_date' => $date, 'book_copy_id' => $copy->id,
-            'due_date' => $date->copy()->addDays((int) $settings['loan_days']),
+            'due_date' => $dueDate, 'original_due_date' => $dueDate,
             'daily_fine_cents' => $rate,
         ]);
         $book->syncAvailability();
@@ -208,8 +226,10 @@ class Circulation
     private function checkIn(Book $book, Borrowing $loan): void
     {
         $this->ensure($loan->status === 'borrowed', 'Only an active loan can be returned.');
+        $receivedAt = now();
+        $loan->returned_date = $receivedAt->copy()->setTimezone(config('library.timezone'))->toDateString();
         $fine = $this->fines->chargedCents($loan, FineLedger::cents(LibrarySetting::values()['daily_fine_rate'])) / 100;
-        $loan->update(['status' => 'returned', 'returned_date' => self::date(), 'fine_amount' => $fine]);
+        $loan->update(['status' => 'returned', 'returned_at' => $receivedAt, 'fine_amount' => $fine]);
         $loan->copy()->update(['status' => BookCopy::AVAILABLE]);
         $this->holds->allocate($book);
         ActivityLog::create(['actor_id' => auth()->id(), 'description' => "Checked in {$book->title}"]);

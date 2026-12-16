@@ -3,7 +3,7 @@ import {
     ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Bell, Book, BookOpen, Bookmark, CalendarDays,
     Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Clock3,
     Eye, EyeOff, Feather, FolderOpen, Globe, Heart, History, Hourglass, LayoutDashboard, LibraryBig, LogOut, Menu,
-    Plus, Printer, Quote, Search, Settings, Star, Users, X,
+    Moon, Plus, Printer, Quote, Search, Settings, Star, Sun, Users, X,
 } from 'lucide-vue-next';
 
 defineProps({ name: { type: String, required: true }, size: { type: Number, default: 19 } });
@@ -17,6 +17,7 @@ const icons = {
     menu: Menu, plus: Plus, search: Search, settings: Settings, users: Users, close: X,
     globe: Globe, hourglass: Hourglass, printer: Printer, quote: Quote, star: Star,
     quill: Feather, bell: Bell, heart: Heart,
+    moon: Moon, sun: Sun,
 };
 </script>
 

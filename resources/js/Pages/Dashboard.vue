@@ -1,7 +1,8 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import AppShell from '../Components/AppShell.vue';
+import ActionDialog from '../Components/ActionDialog.vue';
 import BookCard from '../Components/BookCard.vue';
 import CirculationTable from '../Components/CirculationTable.vue';
 import QuickDesk from '../Components/QuickDesk.vue';
@@ -9,12 +10,14 @@ import EmptyState from '../Components/EmptyState.vue';
 import Icon from '../Components/Icon.vue';
 import PageTitle from '../Components/PageTitle.vue';
 import StatusBadge from '../Components/StatusBadge.vue';
-import { dateLabel, loanStatus, timestampLabel } from '../format';
+import { dateLabel, loanStatus, returnRequestAction, timestampLabel } from '../format';
 
-const props = defineProps({ admin: Boolean, stats: Object, recent: Array, books: Array, categories: Array, today: String, activity: Array, oldestPending: String, records: Object, filters: Object, librarySettings: Object });
+const props = defineProps({ admin: Boolean, stats: Object, recent: Array, books: Array, categories: Array, today: String, activity: Array, oldestPending: String, oldestReturn: String, records: Object, filters: Object, librarySettings: Object, libraryTimezone: String });
 const page = usePage();
+const returnAction = ref(null);
 const name = computed(() => page.props.auth.user.name.trim().split(/\s+/)[0]);
 const metrics = computed(() => props.admin ? [
+    ['return_requested', 'Returns to Check In', 'clipboard', '/admin/borrowings?status=return_requested&sort=oldest'],
     ['overdue', 'Overdue loans', 'warning', '/admin/borrowings?status=overdue&sort=due'],
     ['due_soon', 'Due soon · next 48 hours', 'calendar', '/admin/borrowings?status=due_soon&sort=due'],
     ['pending', 'Oldest pending requests', 'clock', '/admin/borrowings?status=pending&sort=oldest'],
@@ -41,7 +44,7 @@ const largestCategory = computed(() => Math.max(1, ...(props.categories || []).m
             </div>
         </section>
 
-        <div class="mb-6 grid grid-cols-2 gap-3 sm:gap-4" :class="admin ? 'md:grid-cols-4' : 'sm:grid-cols-3'">
+        <div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4" :class="{ 'xl:grid-cols-5': admin }">
             <Link v-for="[key, label, icon, url] in metrics" :key="key" :href="url" class="panel group p-3.5 motion-safe:transition-colors hover:border-brass sm:p-4" :class="{ 'border-danger/60': admin && key === 'overdue' }">
                 <div class="mb-3 flex items-center justify-between gap-2">
                     <span class="flex size-10 items-center justify-center rounded-lg bg-accent-panel" :class="admin && key === 'overdue' ? 'text-danger' : 'text-gold'"><Icon :name="icon" /></span>
@@ -49,6 +52,7 @@ const largestCategory = computed(() => Math.max(1, ...(props.categories || []).m
                 </div>
                 <p class="text-2xl leading-none font-semibold tabular-nums sm:text-3xl">{{ stats[key] }}</p>
                 <p class="mt-2 text-sm text-muted">{{ label }}</p>
+                <p v-if="key === 'return_requested' && oldestReturn" class="mt-1 text-xs text-muted">Oldest · {{ timestampLabel(oldestReturn, libraryTimezone) }}</p>
                 <p v-if="admin && key === 'pending' && oldestPending" class="mt-1 text-xs text-muted">Oldest · {{ timestampLabel(oldestPending) }}</p>
             </Link>
         </div>
@@ -63,7 +67,7 @@ const largestCategory = computed(() => Math.max(1, ...(props.categories || []).m
                     <a href="/admin/exports/borrowing-history" class="record-link">Borrowing history CSV</a>
                 </div>
             </div>
-            <CirculationTable admin :records="records" :filters="filters" :today="today" :library-settings="librarySettings" url="/admin/dashboard" />
+            <CirculationTable admin :records="records" :filters="filters" :today="today" :library-settings="librarySettings" :library-timezone="libraryTimezone" url="/admin/dashboard" />
         </section>
 
         <div class="grid items-start gap-5" :class="{ 'xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]': admin }">
@@ -89,7 +93,8 @@ const largestCategory = computed(() => Math.max(1, ...(props.categories || []).m
                             <p class="text-sm font-semibold wrap-anywhere">{{ record.book.title }}</p>
                             <p class="mt-0.5 text-xs text-muted wrap-anywhere">{{ admin ? record.user.name : record.book.author }} <span v-if="record.due_date">· Due {{ dateLabel(record.due_date) }}</span></p>
                         </div>
-                        <StatusBadge :status="loanStatus(record, today)" />
+                        <StatusBadge :status="record.return_requested_at ? 'return_requested' : loanStatus(record, today)" />
+                        <button v-if="record.status === 'borrowed' && !record.return_requested_at" type="button" class="button button-secondary" @click="returnAction = returnRequestAction(record, today)">Return Book</button>
                     </li>
                 </ul>
                 <EmptyState v-else icon="clipboard" :title="admin ? 'No borrowing activity yet' : 'No current loans or requests'" :description="admin ? 'New borrowing requests will appear here when members request a title.' : 'Request an available title from the catalog to get started.'">
@@ -122,5 +127,6 @@ const largestCategory = computed(() => Math.max(1, ...(props.categories || []).m
             </div>
             <div class="grid gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4"><BookCard v-for="book in books" :key="book.id" :book="book" heading="h3" /></div>
         </section>
+        <ActionDialog v-if="!admin" :action="returnAction" @close="returnAction = null" />
     </AppShell>
 </template>

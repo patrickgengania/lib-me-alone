@@ -7,7 +7,7 @@ import PageTitle from '../Components/PageTitle.vue';
 import { timestampLabel } from '../format';
 
 const props = defineProps({
-    admin: Boolean, history: Boolean, records: Object, filters: Object, today: String, librarySettings: Object, holds: Array,
+    admin: Boolean, history: Boolean, records: Object, filters: Object, today: String, librarySettings: Object, holds: Array, libraryTimezone: String,
 });
 const base = computed(() => props.admin ? '/admin' : '/user');
 const title = computed(() => props.history ? 'Borrowing history' : (props.admin ? 'Borrowing requests' : 'My borrowed books'));
@@ -35,6 +35,6 @@ const title = computed(() => props.history ? 'Borrowing history' : (props.admin 
         </section>
 
         <p v-if="!admin && !history" class="mb-4 text-sm text-muted">Pending requests do not reserve a physical copy until approved.</p>
-        <CirculationTable :admin="admin" :history="history" :records="records" :filters="filters" :today="today" :library-settings="librarySettings" :url="base + (history ? '/borrowing-history' : '/borrowings')" />
+        <CirculationTable :admin="admin" :history="history" :records="records" :filters="filters" :today="today" :library-settings="librarySettings" :library-timezone="libraryTimezone" :url="base + (history ? '/borrowing-history' : '/borrowings')" />
     </AppShell>
 </template>

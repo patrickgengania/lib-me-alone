@@ -23,15 +23,19 @@ class CirculationController extends Controller
         $today = Circulation::date()->toDateString();
         $loans = Borrowing::where('status', 'borrowed');
         $pending = Borrowing::where('status', 'pending');
+        $returns = Borrowing::awaitingReturn()->toBase()
+            ->selectRaw('COUNT(*) AS total, MIN(return_requested_at) AS oldest')->first();
 
         return $this->listing($request, true, false, [
             'stats' => [
                 'overdue' => (clone $loans)->where('due_date', '<', $today)->count(),
                 'due_soon' => $loans->whereBetween('due_date', [$today, Circulation::dueSoonThrough()->toDateString()])->count(),
                 'pending' => (clone $pending)->count(),
+                'return_requested' => (int) $returns->total,
                 'low_stock' => Book::where('status', 'active')->where('available_quantity', '<=', 1)->count(),
             ],
             'oldestPending' => $pending->min('requested_at'),
+            'oldestReturn' => $returns->oldest,
             'activity' => ActivityLog::with('actor:id,name')->latest('created_at')->latest('id')->limit(12)->get(),
             'categories' => Category::withCount('books')->orderByDesc('books_count')->orderBy('name')->take(5)->get(),
         ]);
@@ -85,6 +89,14 @@ class CirculationController extends Controller
         return back()->with('success', 'Book marked as returned.');
     }
 
+    public function requestReturn(Borrowing $borrowing, Circulation $circulation): RedirectResponse
+    {
+        Gate::authorize('requestReturn', $borrowing);
+        $circulation->requestReturn($borrowing);
+
+        return back()->with('success', 'Return requested. Bring the book to the library desk for check-in.');
+    }
+
     public function cancel(Borrowing $borrowing, Circulation $circulation): RedirectResponse
     {
         Gate::authorize('cancel', $borrowing);
@@ -98,6 +110,7 @@ class CirculationController extends Controller
         $filters = $request->validated();
         $statuses = $history ? Borrowing::CLOSED : Borrowing::OPEN;
         $status = $filters['status'] ?? null;
+        $returnQueue = $status === 'return_requested' && ! $history;
         $today = Circulation::date();
         $records = Borrowing::with('book:id,title,author,isbn,cover_image', 'copy:id,barcode')
             ->whereIn('status', $statuses);
@@ -112,6 +125,8 @@ class CirculationController extends Controller
             $records->where('status', 'borrowed')->where('due_date', '<', $today->toDateString());
         } elseif ($status === 'due_soon' && ! $history) {
             $records->where('status', 'borrowed')->whereBetween('due_date', [$today->toDateString(), Circulation::dueSoonThrough()->toDateString()]);
+        } elseif ($returnQueue) {
+            $records->awaitingReturn();
         } elseif (in_array($status, $statuses)) {
             $records->where('status', $status);
         }
@@ -127,9 +142,11 @@ class CirculationController extends Controller
             });
         }
 
-        match ($filters['sort'] ?? 'newest') {
-            'due' => $records->orderByRaw('CASE WHEN due_date IS NULL THEN 1 ELSE 0 END')->orderBy('due_date'),
-            'oldest' => $records->orderBy('request_date')->orderBy('requested_at')->orderBy('id'),
+        $sort = $filters['sort'] ?? ($returnQueue ? 'oldest' : 'newest');
+        match (true) {
+            $sort === 'due' => $records->orderByRaw('CASE WHEN due_date IS NULL THEN 1 ELSE 0 END')->orderBy('due_date'),
+            $returnQueue => $records->orderBy('return_requested_at', $sort === 'oldest' ? 'asc' : 'desc'),
+            $sort === 'oldest' => $records->orderBy('request_date')->orderBy('requested_at')->orderBy('id'),
             default => $records->orderByDesc('request_date')->orderByDesc('requested_at'),
         };
 
@@ -138,9 +155,11 @@ class CirculationController extends Controller
             'librarySettings' => LibrarySetting::values(),
             'admin' => $admin,
             'history' => $history,
-            'records' => $records->orderByDesc('id')->paginate(12)->withQueryString(),
+            'records' => $records->orderByDesc('id')->paginate(12)->withQueryString()
+                ->through(fn (Borrowing $loan) => $history ? $loan->append('return_status') : $loan),
             'filters' => (object) $filters,
             'today' => $today->toDateString(),
+            'libraryTimezone' => config('library.timezone'),
             'holds' => ! $admin && ! $history ? BookHold::with('book:id,title')->where('user_id', $request->user()->id)
                 ->orderBy('id')->get()->map(fn (BookHold $hold) => [
                     'id' => $hold->id, 'book' => $hold->book, ...$hold->pickupDetails(),

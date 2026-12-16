@@ -3,10 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Book;
+use App\Models\BookCopy;
 use App\Models\Borrowing;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class CirculationTest extends TestCase
@@ -70,6 +73,111 @@ class CirculationTest extends TestCase
         $this->post("/user/books/{$inactive->id}/borrow")->assertSessionHasErrors('action');
         $this->get("/user/books/{$inactive->id}")->assertNotFound();
         $this->assertDatabaseCount('borrowings', 0);
+    }
+
+    #[TestWith(['2026-12-18 16:00:00', '2026-12-18', 'returned_early'])]
+    #[TestWith(['2026-12-31 02:00:00', '2026-12-30', 'returned_on_time'])]
+    #[TestWith(['2026-12-31 16:00:00', '2026-12-31', 'returned_late'])]
+    public function test_staff_receipt_completes_a_member_return_once(string $receivedAt, string $returnedDate, string $returnStatus): void
+    {
+        config(['library.timezone' => 'America/New_York']);
+        $this->travelTo(Carbon::parse('2026-12-16 16:00:00', 'UTC'));
+        $member = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $book = Book::factory()->create(['quantity' => 1, 'available_quantity' => 1]);
+        $copy = $book->copies()->sole();
+        $this->actingAs($admin)->post('/admin/desk', ['member_id' => $member->id, 'code' => $copy->barcode, 'direction' => 'out'])
+            ->assertSessionHas('success');
+        $loan = Borrowing::sole();
+        $requestUrl = "/user/borrowings/{$loan->id}/request-return";
+        $receiptUrl = "/admin/borrowings/{$loan->id}/return";
+        $this->travelTo(Carbon::parse($receivedAt, 'UTC')->subHour());
+
+        $this->actingAs(User::factory()->create())->patch($requestUrl)->assertForbidden();
+        $this->actingAs($member)->patch($receiptUrl)->assertForbidden();
+        $this->get('/user/dashboard')->assertInertia(fn (Assert $page) => $page
+            ->where('recent.0.id', $loan->id)->where('recent.0.return_requested_at', null));
+        $this->from('/user/dashboard')->patch($requestUrl)->assertRedirect('/user/dashboard')->assertSessionHas('success');
+        $this->patch($requestUrl)->assertSessionHasErrors(['action' => 'A return has already been requested for this loan.']);
+        $loan->refresh();
+        $this->assertSame('borrowed', $loan->status);
+        $this->assertNull($loan->returned_at);
+        $this->assertSame(BookCopy::LOANED, $copy->fresh()->status);
+        $this->assertSame(0, (int) $book->fresh()->available_quantity);
+        $this->get('/user/dashboard')->assertInertia(fn (Assert $page) => $page
+            ->where('recent.0.return_requested_at', $loan->return_requested_at->toISOString()));
+        $this->get('/user/borrowing-history')->assertInertia(fn (Assert $page) => $page->has('records.data', 0));
+        $this->actingAs($admin)->get('/admin/borrowings?status=return_requested')->assertInertia(fn (Assert $page) => $page
+            ->has('records.data', 1)->where('records.data.0.id', $loan->id));
+
+        $this->travelTo(Carbon::parse($receivedAt, 'UTC'));
+        $this->patch($receiptUrl)->assertSessionHas('success');
+        $this->travel(5)->minutes();
+        $this->patch($receiptUrl)->assertSessionHasErrors('action');
+        $this->assertSame(BookCopy::AVAILABLE, $copy->fresh()->status);
+        $this->assertSame(1, (int) $book->fresh()->available_quantity);
+        $this->assertSame($receivedAt, $loan->fresh()->returned_at->toDateTimeString());
+        $this->get('/admin/borrowings?status=return_requested')->assertInertia(fn (Assert $page) => $page->has('records.data', 0));
+        $this->get('/admin/dashboard')->assertInertia(fn (Assert $page) => $page
+            ->where('stats.return_requested', 0)->where('oldestReturn', null));
+
+        $assertHistory = fn (Assert $page) => $page
+            ->has('records.data', 1)->where('records.data.0.book.title', $book->title)
+            ->where('records.data.0.borrowed_date', '2026-12-16')
+            ->where('records.data.0.original_due_date', '2026-12-30')
+            ->where('records.data.0.due_date', '2026-12-30')
+            ->where('records.data.0.returned_date', $returnedDate)
+            ->where('records.data.0.returned_at', Carbon::parse($receivedAt, 'UTC')->toISOString())
+            ->where('records.data.0.return_status', $returnStatus);
+        $this->get('/admin/borrowing-history?status=returned')->assertInertia($assertHistory);
+        $this->actingAs($member)->patch($requestUrl)->assertSessionHasErrors(['action' => 'Only an active loan can be returned.']);
+        $this->get('/user/borrowing-history')->assertInertia($assertHistory);
+        $this->get('/user/borrowings')->assertInertia(fn (Assert $page) => $page->has('records.data', 0));
+        $this->get('/user/dashboard')->assertInertia(fn (Assert $page) => $page->where('stats.loans', 0)->has('recent', 0));
+    }
+
+    public function test_admin_returns_card_and_queue_use_the_time_the_return_was_requested(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = User::factory()->create();
+        $book = Book::factory()->create(['quantity' => 1, 'available_quantity' => 1]);
+        $copy = $book->copies()->sole();
+        $newer = Borrowing::factory()->create([
+            'status' => 'borrowed', 'request_date' => '2026-12-01', 'return_requested_at' => '2026-12-19 11:00:00',
+        ]);
+        $older = Borrowing::factory()->for($member)->for($book)->for($copy, 'copy')->create([
+            'status' => 'borrowed', 'request_date' => '2026-12-02', 'return_requested_at' => '2026-12-18 10:00:00',
+        ]);
+        Borrowing::factory()->create(['status' => 'returned', 'return_requested_at' => '2026-12-17 09:00:00']);
+        Borrowing::factory()->create(['status' => 'borrowed']);
+
+        $this->actingAs($admin)->get('/admin/dashboard')->assertInertia(fn (Assert $page) => $page
+            ->where('stats.return_requested', 2)->where('oldestReturn', '2026-12-18 10:00:00'));
+        $this->get('/admin/borrowings?status=return_requested&sort=oldest')->assertInertia(fn (Assert $page) => $page
+            ->has('records.data', 2)->where('records.data.0.id', $older->id)->where('records.data.1.id', $newer->id)
+            ->where('records.data.0.book.title', $book->title)->where('records.data.0.user.name', $member->name)
+            ->where('records.data.0.copy.barcode', $copy->barcode));
+        $this->get('/admin/borrowings?status=return_requested&sort=newest')->assertInertia(fn (Assert $page) => $page
+            ->where('records.data.0.id', $newer->id));
+    }
+
+    public function test_history_preserves_the_original_due_date_after_renewal(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-16 16:00:00', 'UTC'));
+        $member = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $book = Book::factory()->create(['quantity' => 1, 'available_quantity' => 1]);
+        $desk = ['member_id' => $member->id, 'code' => $book->isbn];
+        $this->actingAs($admin)->post('/admin/desk', $desk + ['direction' => 'out'])->assertSessionHas('success');
+        $loan = Borrowing::sole();
+        $this->actingAs($member)->patch("/user/borrowings/{$loan->id}/renew")->assertSessionHas('success');
+        $this->travelTo(Carbon::parse('2027-01-02 16:00:00', 'UTC'));
+        $this->actingAs($admin)->post('/admin/desk', $desk + ['direction' => 'in'])->assertSessionHas('success');
+
+        $this->actingAs($member)->get('/user/borrowing-history')->assertInertia(fn (Assert $page) => $page
+            ->where('records.data.0.original_due_date', '2026-12-30')
+            ->where('records.data.0.due_date', '2027-01-13')
+            ->where('records.data.0.return_status', 'returned_early'));
     }
 
     public function test_member_can_cancel_only_their_own_pending_request(): void

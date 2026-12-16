@@ -341,6 +341,34 @@
 }
 .study-exit-toast { background: #2c2118; }
 
+:where(html[data-theme="light"]) .study-frame {
+    --study-panel: var(--color-surface);
+    --study-header-surface: #fff8ed;
+    color-scheme: light;
+}
+:where(html[data-theme="light"]) .study-frame :focus-visible { outline-color: var(--color-gold); }
+:where(html[data-theme="light"]) .study-header,
+:where(html[data-theme="light"]) .study-emblem svg:last-child { background: var(--study-header-surface); }
+:where(html[data-theme="light"]) .study-home { color: var(--study-ink); }
+:where(html[data-theme="light"]) :is(.study-auth-control, .study-button-quiet, .study-exit-toast) { background: var(--study-inset); }
+:where(html[data-theme="light"]) :is(.study-auth-control:hover, .study-button:hover:not(:disabled), .study-search-box button:hover, .study-quote:hover) { background: var(--color-accent-panel); }
+:where(html[data-theme="light"]) :is(.study-controls input, .study-controls select, .study-note, .study-tags span, .study-detail-grid) { border-color: var(--study-rule); }
+:where(html[data-theme="light"]) :is(.study-controls input, .study-controls select) { background: var(--study-inset); }
+:where(html[data-theme="light"]) .study-controls :is(input, select):hover { border-color: var(--study-gold); }
+:where(html[data-theme="light"]) :is(.study-controls label, .study-author, .study-facts dt, .study-note, .study-tags span) { color: var(--study-muted); }
+:where(html[data-theme="light"]) :is(.study-search-box button, .study-clear, .study-inspector-genre, .study-quote, .study-availability, .study-note-edit, .study-print button, .study-back-to-shelf) { color: var(--color-gold); }
+:where(html[data-theme="light"]) .study-availability[data-available="true"] { color: var(--color-success); }
+:where(html[data-theme="light"]) .study-star-filled { fill: var(--color-brass); stroke: var(--color-brass); }
+:where(html[data-theme="light"]) .study-button:not(.study-button-quiet) { background: #f0d9c6; }
+:where(html[data-theme="light"]) .study-button:not(.study-button-quiet):hover:not(:disabled) { background: #e8c7ab; }
+:where(html[data-theme="light"]) .study-inspector { box-shadow: 0 9px 24px #5b351d26; }
+:where(html[data-theme="light"]) .study-note { box-shadow: inset 0 2px 6px #5b351d16; }
+:where(html[data-theme="light"]) .study-auth-card {
+    background: radial-gradient(ellipse at 50% 0, #f5e5cf 0%, var(--study-panel) 70%);
+    box-shadow: 0 16px 38px #5b351d26;
+}
+:where(html[data-theme="light"]) .study-auth-card .spinner { color: var(--color-workspace); }
+
 @media (prefers-reduced-motion: no-preference) {
     .study-auth-card { animation: study-unfold 380ms cubic-bezier(.22, 1, .36, 1) both; }
     .study-auth-card .field { transition: border-color 180ms ease, box-shadow 180ms ease; }

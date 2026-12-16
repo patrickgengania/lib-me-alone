@@ -10,7 +10,7 @@ Open the home page to browse the public shelf. **Log In** unlocks the controls f
 
 Use the quote button to set your private reading status, dates, rating, and review. Librarians can manage inventory and condition notes from the inspector. **US Letter** and **A4** open the print dialog for the selected book card.
 
-The local seed contains [30 sample editions](database/seeders/data/study-catalog.json). To add them to an existing installation, run `php artisan migrate --seed`. The decorative artwork is original to this catalog. Sample edition covers use [Open Library](https://openlibrary.org/dev/docs/api/covers).
+The local seed contains [sample editions](database/seeders/data/study-catalog.json). To add them to an existing installation, run `php artisan migrate --seed`. The decorative artwork is original to this catalog. Sample edition covers use [Open Library](https://openlibrary.org/dev/docs/api/covers).
 
 ## Google Books eBooks
 

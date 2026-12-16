@@ -11,4 +11,9 @@ class BorrowingPolicy
     {
         return $user->id === $borrowing->user_id;
     }
+
+    public function requestReturn(User $user, Borrowing $borrowing): bool
+    {
+        return $user->id === $borrowing->user_id;
+    }
 }

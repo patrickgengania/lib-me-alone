@@ -23,6 +23,21 @@
 
 @layer base {
     html { background: var(--color-workspace); color: var(--color-ink); color-scheme: dark; }
+    html[data-theme="light"] {
+        color-scheme: light;
+        --color-forest: #e2ede1;
+        --color-ink: #302219;
+        --color-muted: #635041;
+        --color-gold: #754719;
+        --color-brass: #8a5b29;
+        --color-accent-panel: #f0e0cb;
+        --color-workspace: #f7f1e7;
+        --color-surface: #fffaf2;
+        --color-line: #a2876e;
+        --color-danger: #962f23;
+        --color-danger-panel: #f9e2db;
+        --color-success: #31583b;
+    }
     body { margin: 0; }
     button, summary { cursor: pointer; }
     button:disabled { cursor: not-allowed; opacity: .6; }
@@ -77,6 +92,11 @@
     .mobile-cell-label { @apply hidden; }
     .record-actions { @apply flex flex-wrap items-center gap-x-2 gap-y-0.5; }
     .record-link { @apply inline-flex min-h-11 items-center rounded-md px-1.5 text-sm font-semibold text-gold hover:underline; }
+
+    :where(html[data-theme="light"]) .button-danger { color: #fffaf2; }
+    :where(html[data-theme="light"]) .badge[data-tone="blue"] { background: #e0e9f0; color: #2c4b61; }
+    :where(html[data-theme="light"]) .badge[data-tone="gray"] { background: #eee7df; color: var(--color-muted); }
+    :where(html[data-theme="light"]) .modal-dialog::backdrop { background: rgb(48 34 25 / 55%); }
 }
 
 @media (max-width: 1100px) {

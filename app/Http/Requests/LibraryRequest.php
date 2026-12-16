@@ -22,7 +22,7 @@ class LibraryRequest extends FormRequest
                 'q' => ['nullable', 'string', 'max:160'],
                 'category' => ['nullable', 'integer', 'min:1'],
                 'availability' => ['nullable', Rule::in(['available', 'unavailable'])],
-                'status' => ['nullable', Rule::in(['active', 'inactive', 'pending', 'borrowed', 'overdue', 'due_soon', 'returned', 'lost', 'rejected', 'cancelled'])],
+                'status' => ['nullable', Rule::in(['active', 'inactive', 'pending', 'borrowed', 'overdue', 'due_soon', 'return_requested', 'returned', 'lost', 'rejected', 'cancelled'])],
                 'sort' => ['nullable', Rule::in(['newest', 'oldest', 'title', 'author', 'name', 'due'])],
                 'show' => ['nullable', Rule::in([...array_keys(ReadingEntry::STATUSES), 'checked_out', 'available', 'unavailable', 'low_stock', 'favorites', 'reading_list', 'newly_added'])],
                 'format' => ['nullable', Rule::in(array_keys(Book::FORMATS))],

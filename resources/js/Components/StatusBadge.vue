@@ -3,6 +3,8 @@ import { computed } from 'vue';
 const props = defineProps({ status: String });
 const styles = {
     active: ['Active', 'green'], available: ['Available', 'green'], returned: ['Returned', 'green'],
+    returned_early: ['Returned Early', 'green'], returned_on_time: ['Returned On Time', 'green'], returned_late: ['Returned Late', 'red'],
+    return_requested: ['Return requested', 'amber'],
     borrowed: ['On loan', 'blue'], pending: ['Pending', 'amber'], overdue: ['Overdue', 'red'],
     rejected: ['Rejected', 'red'], lost: ['Lost', 'red'], cancelled: ['Cancelled', 'gray'], inactive: ['Inactive', 'gray'],
     Missing: ['Missing', 'amber'], Lost: ['Lost', 'red'], Retired: ['Retired', 'gray'],
