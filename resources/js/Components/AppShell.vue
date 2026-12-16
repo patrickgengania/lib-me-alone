@@ -41,6 +41,7 @@ const links = computed(() => [
     [base.value + '/dashboard', 'Dashboard', 'dashboard'],
     ...(user.value?.role === 'admin' ? [
         ['/admin/categories', 'Categories', 'folder'],
+        ['/admin/stocktakes', 'Inventory stocktake', 'clipboard'],
         ['/admin/users', 'Users', 'users'],
         ['/admin/settings', 'Settings', 'settings'],
     ] : []),

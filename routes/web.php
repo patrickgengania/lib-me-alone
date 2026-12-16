@@ -10,6 +10,7 @@ use App\Http\Controllers\GoogleAuthController;
 use App\Http\Controllers\LibraryOperationsController;
 use App\Http\Controllers\ManagementController;
 use App\Http\Controllers\MemberLibraryController;
+use App\Http\Controllers\StocktakeController;
 use App\Http\Controllers\StudyController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -62,6 +63,15 @@ Route::middleware('auth')->group(function () {
         Route::get('/settings', [LibraryOperationsController::class, 'settings'])->name('settings');
         Route::patch('/settings', [LibraryOperationsController::class, 'saveSettings'])->name('settings.update');
         Route::get('/exports/{report}', [LibraryOperationsController::class, 'export'])->name('exports');
+        Route::prefix('stocktakes')->name('stocktakes.')->group(function () {
+            Route::get('/', [StocktakeController::class, 'index'])->name('index');
+            Route::post('/', [StocktakeController::class, 'store'])->name('store');
+            Route::get('/{stocktake}', [StocktakeController::class, 'show'])->whereNumber('stocktake')->name('show');
+            Route::post('/{stocktake}/scan', [StocktakeController::class, 'scan'])->whereNumber('stocktake')->name('scan');
+            Route::patch('/{stocktake}/items/{item}', [StocktakeController::class, 'resolve'])->whereNumber(['stocktake', 'item'])->name('resolve');
+            Route::patch('/{stocktake}/finish', [StocktakeController::class, 'finish'])->whereNumber('stocktake')->name('finish');
+            Route::get('/{stocktake}/export', [StocktakeController::class, 'export'])->whereNumber('stocktake')->name('export');
+        });
         Route::get('/users/{user}', [LibraryOperationsController::class, 'member'])->name('users.show');
         Route::post('/desk', [LibraryOperationsController::class, 'desk'])->name('desk');
         Route::patch('/borrowings/{borrowing}/waive', [LibraryOperationsController::class, 'waive'])->name('borrowings.waive');

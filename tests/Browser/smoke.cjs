@@ -124,6 +124,7 @@ async function verifyLayout(page, routes, widths) {
         await staff.locator('#publisher').fill('Updated Press');
         await staff.getByRole('button', { name: 'Save changes' }).click();
         await staff.getByText('Updated Press').waitFor();
+        const copyBarcode = await staff.locator('input[id^="barcode-"]').inputValue();
         await staff.getByLabel('Shelf location').fill('Bay 12');
         await staff.getByRole('button', { name: 'Save copy' }).click();
         await staff.getByText('Copy updated.').waitFor();
@@ -239,6 +240,23 @@ async function verifyLayout(page, routes, widths) {
         await staff.getByText('Request rejected.').waitFor();
         await reader.goto(base + '/user/borrowing-history');
         await reader.getByText('Requested for course reserve.').waitFor();
+
+        await staff.goto(base + '/admin/dashboard');
+        await staff.getByRole('link', { name: 'Inventory stocktake', exact: true }).click();
+        await staff.getByLabel('Shelf location', { exact: true }).fill('Bay 12');
+        await staff.getByRole('button', { name: 'Start stocktake', exact: true }).click();
+        await staff.waitForURL(/\/admin\/stocktakes\/\d+$/);
+        await staff.getByLabel('Copy barcode').fill(copyBarcode);
+        await staff.getByRole('button', { name: 'Record scan', exact: true }).click();
+        await staff.getByText(copyBarcode + ' · Found.', { exact: true }).waitFor();
+        assert.equal(await staff.getByLabel('Copy barcode').inputValue(), '');
+        await staff.getByRole('button', { name: 'Finish stocktake', exact: true }).click();
+        await staff.getByRole('dialog').getByRole('button', { name: 'Finish stocktake', exact: true }).click();
+        await staff.getByText('Completed stocktake report.', { exact: true }).waitFor();
+        const csvHref = await staff.getByRole('link', { name: 'Export CSV', exact: true }).getAttribute('href');
+        const csv = await staff.request.get(new URL(csvHref, base).href);
+        assert.ok(csv.ok());
+        assert.match(await csv.text(), new RegExp(copyBarcode));
 
         await staff.goto(base + staffBook);
         await staff.getByRole('button', { name: 'Remove book', exact: true }).click();

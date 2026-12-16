@@ -62,6 +62,7 @@ const largestCategory = computed(() => Math.max(1, ...(props.categories || []).m
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 class="section-title">Circulation</h2>
                 <div class="flex flex-wrap gap-2">
+                    <Link href="/admin/stocktakes" class="record-link">Inventory stocktake</Link>
                     <a href="/admin/exports/inventory" class="record-link">Inventory CSV</a>
                     <a href="/admin/exports/overdue" class="record-link">Overdue CSV</a>
                     <a href="/admin/exports/borrowing-history" class="record-link">Borrowing history CSV</a>

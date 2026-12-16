@@ -12,6 +12,7 @@ use App\Models\LibrarySetting;
 use App\Models\User;
 use App\Services\BookInventory;
 use App\Services\Circulation;
+use App\Services\Csv;
 use App\Services\FineLedger;
 use App\Services\GoogleBooks;
 use App\Services\HoldQueue;
@@ -231,17 +232,17 @@ class LibraryOperationsController extends Controller
         return response()->streamDownload(function () use ($report) {
             $out = fopen('php://output', 'w');
             if ($report === 'inventory') {
-                $this->csv($out, ['Title', 'ISBN', 'Barcode', 'Shelf location', 'Condition', 'Status', 'Status reason']);
+                Csv::writeRow($out, ['Title', 'ISBN', 'Barcode', 'Shelf location', 'Condition', 'Status', 'Status reason']);
                 foreach (Book::with('copies')->lazyById(100) as $book) {
                     if ($book->copies->isEmpty()) {
-                        $this->csv($out, [$book->title, $book->isbn, null, null, null, 'No copies', null]);
+                        Csv::writeRow($out, [$book->title, $book->isbn, null, null, null, 'No copies', null]);
                     }
                     foreach ($book->copies as $copy) {
-                        $this->csv($out, [$book->title, $book->isbn, $copy->barcode, $copy->shelf_location, $copy->condition, $copy->status, $copy->status_reason]);
+                        Csv::writeRow($out, [$book->title, $book->isbn, $copy->barcode, $copy->shelf_location, $copy->condition, $copy->status, $copy->status_reason]);
                     }
                 }
             } else {
-                $this->csv($out, ['Member ID', 'Member', 'Title', 'ISBN', 'Barcode', 'Requested at', 'Due date', 'Returned date', 'Status', 'Lost date']);
+                Csv::writeRow($out, ['Member ID', 'Member', 'Title', 'ISBN', 'Barcode', 'Requested at', 'Due date', 'Returned date', 'Status', 'Lost date']);
                 $loans = Borrowing::with(['book:id,title,isbn', 'user:id,name', 'copy:id,barcode']);
                 if ($report === 'overdue') {
                     $loans->where('status', 'borrowed')->where('due_date', '<', Circulation::date()->toDateString());
@@ -249,22 +250,12 @@ class LibraryOperationsController extends Controller
                     $loans->whereIn('status', Borrowing::CLOSED);
                 }
                 foreach ($loans->lazyById(250) as $loan) {
-                    $this->csv($out, [$loan->user_id, $loan->user->name, $loan->book->title, $loan->book->isbn,
+                    Csv::writeRow($out, [$loan->user_id, $loan->user->name, $loan->book->title, $loan->book->isbn,
                         $loan->copy?->barcode, $loan->requested_at, $loan->due_date?->toDateString(), $loan->returned_date?->toDateString(), $loan->status, $loan->lost_date?->toDateString()]);
                 }
             }
             fclose($out);
         }, $report.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
-    }
-
-    private function csv(mixed $stream, array $row): void
-    {
-        $safe = array_map(function ($value) {
-            $value = (string) $value;
-
-            return preg_match('/^(?:\s*[=+@-]|[\t\r\n])/', $value) ? "'".$value : $value;
-        }, $row);
-        fputcsv($stream, $safe, escape: '');
     }
 
     private function isbn(string $value): string
