@@ -17,7 +17,7 @@ class EbookTest extends TestCase
         config(['services.google_books.key' => null]);
         Http::preventStrayRequests();
 
-        $this->get('/ebooks')->assertInertia(fn (Assert $page) => $page
+        $this->get('/ebooks?shelf=bestsellers')->assertInertia(fn (Assert $page) => $page
             ->component('Ebooks')->has('books', 10)->where('chart.date', 'December 8, 2026')
             ->where('books.0.title', 'Sunrise on the Reaping')->where('books.0.rank', 1)
             ->where('books.9.title', 'Chain Reaction')->where('books.9.rank', 10));
@@ -33,6 +33,28 @@ class EbookTest extends TestCase
 
         $this->get('/ebooks?q=Dracula')->assertInertia(fn (Assert $page) => $page
             ->has('books', 1)->where('books.0.title', 'Dracula')->whereType('notice', 'string'));
+    }
+
+    public function test_trending_and_kids_shelves_offer_free_full_books_and_search_without_google(): void
+    {
+        config(['services.google_books.key' => 'test-key']);
+        Http::preventStrayRequests();
+
+        $this->get('/ebooks')->assertInertia(fn (Assert $page) => $page
+            ->component('Ebooks')->where('filters.shelf', 'trending')->where('canSearchGoogle', false)
+            ->has('books', 10)->where('chart.date', 'Week ending December 16, 2026')
+            ->where('books.0.title', 'Pride and Prejudice')->where('books.0.provider', 'Project Gutenberg')
+            ->where('books.0.rank', 1)->where('books.0.access.state', 'full')
+            ->where('books.0.access.reader', 'https://www.gutenberg.org/ebooks/1342.html.images'));
+
+        $this->get('/ebooks?shelf=kids')->assertInertia(fn (Assert $page) => $page
+            ->has('books', 6)->where('chart', null)->where('books.0.title', 'The Tale of Peter Rabbit')
+            ->where('books.0.access.reader', 'https://www.gutenberg.org/ebooks/14838.html.images'));
+
+        $this->get('/ebooks?shelf=kids&q=Baum&mode=all&page=2')->assertInertia(fn (Assert $page) => $page
+            ->where('filters.mode', 'free')->where('filters.page', 1)->has('books', 1)
+            ->where('books.0.title', 'The Wonderful Wizard of Oz')->where('books.0.access.state', 'full'));
+        $this->get('/ebooks?shelf=kids&q=Dracula')->assertInertia(fn (Assert $page) => $page->has('books', 0));
     }
 
     public function test_google_search_uses_its_key_on_the_server_and_labels_reading_access(): void

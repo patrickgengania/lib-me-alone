@@ -14,7 +14,7 @@ The local seed contains [sample editions](database/seeders/data/study-catalog.js
 
 ## Google Books eBooks
 
-Open **eBooks** to browse the **Bestsellers** shelf, based on the December 8, 2026 [Apple Books U.S. Top Paid Books chart](https://apnews.com/article/6f76e12b94f7f398ef51488fd883ea44), or switch to **Classics**. The app checks access in the reader's browser through [Google Books Dynamic Links](https://developers.google.com/books/docs/dynamic-links). **Read on Google Books** opens an edition with full online access. The **Google Preview** button opens a limited preview. The library catalog also links to the matching ISBN when available. Digital editions open on Google Books.
+Open **eBooks** to browse **Trending Free**, a dated snapshot of [Project Gutenberg’s seven-day download chart](https://www.gutenberg.org/browse/scores/top#books-last7), or **Kids’ Books**. **Read for free** opens the full Project Gutenberg text. **Bestsellers** and **Classics** link to Google Books editions. The app checks their access through [Google Books Dynamic Links](https://developers.google.com/books/docs/dynamic-links).
 
 For broader title and author search, enable the Books API in your Google Cloud project, create a restricted API key, and set `GOOGLE_BOOKS_API_KEY` in the app's local `.env`. If config is cached, run `php artisan config:clear`. The server uses the key with the [Google Books Volumes API](https://developers.google.com/books/docs/v1/using). Featured editions and ISBN lookup work without a key.
 

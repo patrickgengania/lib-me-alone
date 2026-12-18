@@ -8,7 +8,7 @@ import Icon from '../Components/Icon.vue';
 import StudyShelf from '../Components/StudyShelf.vue';
 import { loadGoogleEditions } from '../googleBooks';
 
-const props = defineProps({ books: Array, filters: Object, notice: String, hasMore: Boolean, canSearchGoogle: Boolean, chart: Object });
+const props = defineProps({ books: Array, filters: Object, notice: String, hasMore: Boolean, canSearchGoogle: Boolean, chart: Object, curatedShelf: Boolean });
 const filters = reactive({ q: '', mode: 'free' });
 const activeId = ref(null);
 const loading = ref(false);
@@ -20,6 +20,13 @@ const labels = {
     preview: 'Limited preview',
     none: 'No online preview',
 };
+const shelves = [
+    ['trending', 'Trending Free', '/ebooks'],
+    ['kids', 'Kids’ Books', '/ebooks?shelf=kids'],
+    ['bestsellers', 'Bestsellers', '/ebooks?shelf=bestsellers'],
+    ['classics', 'Classics', '/ebooks?shelf=classics'],
+];
+const activeShelf = computed(() => props.curatedShelf || !props.filters.query ? props.filters.shelf : null);
 const editions = computed(() => props.books.map((book, index) => {
     const details = availability.value[book.id];
     const access = book.access || details?.access;
@@ -28,8 +35,8 @@ const editions = computed(() => props.books.map((book, index) => {
         category_id: index + 1,
         cover_url: book.cover_url || details?.cover_url,
         access,
-        accessLabel: labels[access?.state] || (checking.value ? 'Checking online access' : 'Access unconfirmed'),
-        googleUrl: access?.details || (book.isbn
+        accessLabel: book.provider ? 'Free full book' : (labels[access?.state] || (checking.value ? 'Checking online access' : 'Access unconfirmed')),
+        editionUrl: access?.details || (book.isbn
             ? 'https://books.google.com/books?vid=ISBN' + book.isbn
             : 'https://books.google.com/books?id=' + book.id),
     };
@@ -84,15 +91,15 @@ async function select(id) {
 <template>
     <AppShell title="eBooks" large-banner>
         <div class="study-titleline">
-            <div><h1>eBooks</h1><p>Find digital editions and read available books on Google Books.</p></div>
-            <a href="https://books.google.com/" target="_blank" rel="noopener noreferrer" class="study-button study-button-quiet">Google Books <Icon name="external" :size="15" /></a>
+            <div><h1>eBooks</h1><p>{{ curatedShelf ? 'Read free full-text books from Project Gutenberg.' : 'Find digital editions and read available books on Google Books.' }}</p></div>
+            <a v-if="!curatedShelf" href="https://books.google.com/" target="_blank" rel="noopener noreferrer" class="study-button study-button-quiet">Google Books <Icon name="external" :size="15" /></a>
         </div>
 
         <form class="study-controls study-ebook-controls" :class="{ 'study-ebook-controls-single': !canSearchGoogle }" aria-label="Search eBooks" @submit.prevent="search">
             <div>
-                <label for="ebook-query">{{ canSearchGoogle ? 'Search by title, author, or ISBN' : 'Search the shelves or enter an ISBN' }}</label>
+                <label for="ebook-query">{{ curatedShelf ? 'Search this shelf by title or author' : (canSearchGoogle ? 'Search by title, author, or ISBN' : 'Search the shelves or enter an ISBN') }}</label>
                 <div class="study-search-box">
-                    <input id="ebook-query" v-model.trim="filters.q" type="search" maxlength="150" placeholder="Pride and Prejudice">
+                    <input id="ebook-query" v-model.trim="filters.q" type="search" maxlength="150" :placeholder="props.filters.shelf === 'kids' ? 'Peter Rabbit' : 'Pride and Prejudice'">
                     <button type="submit" :disabled="loading" :aria-busy="loading" aria-label="Search eBooks"><span v-if="loading" class="spinner" /><Icon v-else name="search" :size="18" /></button>
                 </div>
             </div>
@@ -106,10 +113,9 @@ async function select(id) {
         </form>
         <p v-if="notice" role="status" class="panel mb-4 p-3 text-sm text-muted">{{ notice }}</p>
         <nav aria-label="eBook shelves" class="mb-3 flex flex-wrap gap-2">
-            <Link href="/ebooks" class="button" :class="!props.filters.query && props.filters.shelf === 'bestsellers' ? 'button-primary' : 'button-secondary'"
-                :aria-current="!props.filters.query && props.filters.shelf === 'bestsellers' ? 'page' : undefined">Bestsellers</Link>
-            <Link href="/ebooks?shelf=classics" class="button" :class="!props.filters.query && props.filters.shelf === 'classics' ? 'button-primary' : 'button-secondary'"
-                :aria-current="!props.filters.query && props.filters.shelf === 'classics' ? 'page' : undefined">Classics</Link>
+            <Link v-for="[shelf, label, url] in shelves" :key="shelf" :href="url" class="button"
+                :class="shelf === activeShelf ? 'button-primary' : 'button-secondary'"
+                :aria-current="shelf === activeShelf ? 'page' : undefined">{{ label }}</Link>
         </nav>
         <p v-if="chart" class="mb-3 text-sm text-muted">
             {{ chart.date }} · <a :href="chart.url" class="text-gold underline underline-offset-3" target="_blank" rel="noopener noreferrer">{{ chart.source }}</a>
@@ -119,8 +125,8 @@ async function select(id) {
             <section aria-label="Digital bookshelf">
                 <StudyShelf v-if="editions.length" compact :books="editions" :selected="activeId" @select="select" />
                 <div v-else class="study-blank">
-                    <EmptyState icon="search" title="No eBooks found" description="Try a different title, author, or an exact ISBN.">
-                        <Link href="/ebooks" class="study-button">Show bestsellers</Link>
+                    <EmptyState icon="search" title="No eBooks found" :description="curatedShelf ? 'Try a different title or author.' : 'Try a different title, author, or an exact ISBN.'">
+                        <Link :href="shelves.find(([key]) => key === props.filters.shelf)?.[2] || '/ebooks'" class="study-button">Clear search</Link>
                     </EmptyState>
                 </div>
                 <div v-if="hasMore || props.filters.page > 1" class="study-pagination">
@@ -136,7 +142,7 @@ async function select(id) {
                 <div class="study-overview">
                     <BookCover :book="selected" class="study-detail-cover" />
                     <div class="study-overview-copy">
-                        <p class="study-inspector-genre"><template v-if="selected.rank">No. {{ selected.rank }} · </template>Google Books edition</p>
+                        <p class="study-inspector-genre"><template v-if="selected.rank">No. {{ selected.rank }} · </template>{{ selected.provider || 'Google Books edition' }}</p>
                         <h2 id="ebook-title" tabindex="-1">{{ selected.title }}</h2>
                         <p v-if="selected.author" class="study-author">by {{ selected.author }}</p>
                         <p class="study-availability mt-3" :data-available="selected.access?.state === 'full'" aria-live="polite"><span />{{ selected.accessLabel }}</p>
@@ -151,13 +157,13 @@ async function select(id) {
                 <p v-if="selected.description" class="study-description mt-4">{{ selected.description }}</p>
                 <p v-if="checkFailed" class="mt-4 text-sm text-muted">Viewability could not be checked. You can still visit the Google Books edition.</p>
                 <div class="study-inspector-actions">
-                    <a v-if="selected.access?.state === 'full'" :href="selected.access.reader" target="_blank" rel="noopener noreferrer" class="study-button">Read on Google Books <Icon name="external" :size="15" /></a>
+                    <a v-if="selected.access?.state === 'full'" :href="selected.access.reader" target="_blank" rel="noopener noreferrer" class="study-button">{{ selected.provider ? 'Read for free' : 'Read on Google Books' }} <Icon name="external" :size="15" /></a>
                     <a v-else-if="selected.access?.state === 'preview'" :href="selected.access.reader" target="_blank" rel="noopener noreferrer" class="study-google-preview">
                         <img src="https://www.google.com/intl/en/googlebooks/images/gbs_preview_button1.gif" alt="Google Preview">
                     </a>
-                    <a :href="selected.googleUrl" target="_blank" rel="noopener noreferrer" class="study-button study-button-quiet">Edition on Google Books <Icon name="external" :size="15" /></a>
+                    <a v-if="!selected.provider" :href="selected.editionUrl" target="_blank" rel="noopener noreferrer" class="study-button study-button-quiet">Edition on Google Books <Icon name="external" :size="15" /></a>
                 </div>
-                <p class="mt-4 text-xs text-muted">Online access can vary by country<span v-if="selected.access?.country">. Search access reported for {{ selected.access.country }}</span>.</p>
+                <p class="mt-4 text-xs text-muted">{{ selected.provider ? 'Check Project Gutenberg’s edition page for copyright information in your country.' : 'Online access can vary by country' }}<span v-if="selected.access?.country">. Search access reported for {{ selected.access.country }}</span><template v-if="!selected.provider">.</template></p>
             </article>
         </div>
     </AppShell>

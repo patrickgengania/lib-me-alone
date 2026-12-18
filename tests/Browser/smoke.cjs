@@ -98,6 +98,16 @@ async function verifyLayout(page, routes, widths) {
         await guestMenu.getByRole('link', { name: 'Shelves', exact: true }).click();
         await publicPage.waitForURL((url) => url.hash === '#study-shelf');
         await guestMenu.waitFor({ state: 'hidden' });
+        await publicPage.getByRole('button', { name: 'Open navigation' }).click();
+        await guestMenu.getByRole('link', { name: 'eBooks', exact: true }).click();
+        await publicPage.getByRole('link', { name: 'Trending Free', exact: true }).waitFor();
+        assert.equal(await publicPage.getByRole('link', { name: 'Read for free', exact: true }).getAttribute('href'),
+            'https://www.gutenberg.org/ebooks/1342.html.images');
+        await publicPage.getByRole('link', { name: 'Kids’ Books', exact: true }).click();
+        await publicPage.getByRole('heading', { name: 'The Tale of Peter Rabbit', exact: true }).waitFor();
+        assert.equal(await publicPage.getByRole('link', { name: 'Read for free', exact: true }).getAttribute('href'),
+            'https://www.gutenberg.org/ebooks/14838.html.images');
+        assert.equal(await publicPage.getByRole('link', { name: 'Download options', exact: true }).count(), 0);
         await publicPage.getByRole('link', { name: 'Log In', exact: true }).click();
         await publicPage.screenshot({ path: path.join(os.tmpdir(), 'sign-in.png') });
         await publicPage.locator('#email').fill('wrong@example.test');

@@ -1,6 +1,32 @@
 <?php
 
 return [
+    'gutenberg' => [
+        'chart' => [
+            'source' => 'Project Gutenberg · 7-day download chart',
+            'date' => 'Week ending December 16, 2026',
+            'url' => 'https://www.gutenberg.org/browse/scores/top#books-last7',
+        ],
+        'trending' => [1342, 11, 2701, 84, 100, 1661, 46, 345, 98, 145],
+        'kids' => [14838, 11, 55, 45, 19994, 17396],
+        'books' => [
+            1342 => ['Pride and Prejudice', 'Jane Austen', 'Elizabeth Bennet and Mr. Darcy reconsider their first impressions of each other.'],
+            11 => ["Alice's Adventures in Wonderland", 'Lewis Carroll', 'Alice follows a rabbit into a world of curious creatures, riddles, and unexpected changes in size.'],
+            2701 => ['Moby-Dick', 'Herman Melville', 'A sailor joins Captain Ahab on a voyage driven by his pursuit of a white whale.'],
+            84 => ['Frankenstein', 'Mary Shelley', 'A scientist brings a creature to life and struggles with the consequences of abandoning it.'],
+            100 => ['The Complete Works of William Shakespeare', 'William Shakespeare', 'A collection of plays, sonnets, and poems.'],
+            1661 => ['The Adventures of Sherlock Holmes', 'Arthur Conan Doyle', 'Dr. Watson recounts twelve cases solved by his friend Sherlock Holmes.'],
+            46 => ['A Christmas Carol', 'Charles Dickens', 'Three spirits show Ebenezer Scrooge where his choices have led him and where they might take him.'],
+            345 => ['Dracula', 'Bram Stoker', 'Letters, journals, and newspaper reports piece together the hunt for Count Dracula.'],
+            98 => ['A Tale of Two Cities', 'Charles Dickens', 'Lives in London and Paris become intertwined during the French Revolution.'],
+            145 => ['Middlemarch', 'George Eliot', 'The hopes, marriages, and ambitions of neighbors unfold in an English town.'],
+            14838 => ['The Tale of Peter Rabbit', 'Beatrix Potter', 'A mischievous rabbit slips into a vegetable garden. An illustrated story for reading aloud.'],
+            55 => ['The Wonderful Wizard of Oz', 'L. Frank Baum', 'Dorothy and her friends follow the yellow brick road to ask the Wizard for help.'],
+            45 => ['Anne of Green Gables', 'L. M. Montgomery', 'The imaginative Anne Shirley makes a home for herself on Prince Edward Island.'],
+            19994 => ['The Aesop for Children', 'Aesop', 'Short illustrated fables about animals and the choices they make.'],
+            17396 => ['The Secret Garden', 'Frances Hodgson Burnett', 'Mary discovers a locked garden and makes friends as she brings it back to life.'],
+        ],
+    ],
     'bestsellers' => [
         'source' => 'Apple Books U.S. Top Paid Books',
         'date' => 'December 8, 2026',
