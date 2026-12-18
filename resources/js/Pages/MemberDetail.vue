@@ -53,7 +53,7 @@ function recordPayment() {
 <template>
     <AppShell :title="member.name">
         <Link href="/admin/users" class="record-link">Back to users</Link>
-        <PageTitle :title="member.name" :description="'Member #' + member.id + ' · ' + member.email">
+        <PageTitle :title="member.name" :description="member.library_card_number + ' · ' + member.email">
             <template #actions>
                 <StatusBadge :status="member.is_active ? 'active' : 'inactive'" />
                 <button type="button" class="button button-secondary" @click="changeStatus">{{ member.is_active ? 'Suspend access' : 'Restore access' }}</button>

@@ -28,9 +28,15 @@ class UserFactory extends Factory
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
+            'profile_setup_deferred_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
         ];
+    }
+
+    public function withPendingProfileSetup(): static
+    {
+        return $this->state(['profile_setup_deferred_at' => null]);
     }
 
     /**

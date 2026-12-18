@@ -37,12 +37,13 @@ Route::middleware('guest')->group(function () {
 });
 
 Route::middleware('auth')->group(function () {
-    Route::get('/dashboard', [AccountController::class, 'dashboard'])->name('dashboard');
+    Route::get('/dashboard', [AccountController::class, 'dashboard'])->middleware('library.role')->name('dashboard');
     Route::post('/logout', [AccountController::class, 'logout'])->name('logout');
     Route::get('/reading-room', [StudyController::class, 'room'])->middleware('library.role:user')->name('reading-room');
     Route::middleware('library.role')->group(function () {
         Route::get('/profile', [AccountController::class, 'profile'])->name('profile');
         Route::patch('/profile', [AccountController::class, 'update'])->middleware('throttle:15,1,profile-update')->name('profile.update');
+        Route::post('/profile/defer-setup', [AccountController::class, 'deferProfileSetup'])->middleware('library.role:user')->name('profile.defer-setup');
         Route::patch('/profile/password', [AccountController::class, 'changePassword'])->middleware('throttle:10,1,profile-password')->name('profile.password');
         Route::post('/profile/google', [GoogleAuthController::class, 'link'])
             ->middleware('throttle:10,1,google-link')->name('profile.google');

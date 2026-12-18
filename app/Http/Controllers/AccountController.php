@@ -97,9 +97,25 @@ class AccountController extends Controller
         $user = $request->user();
 
         return Inertia::render('Profile', [
-            'profile' => $user->only('display_name', 'phone', 'student_id', 'bio', 'favorite_genre'),
+            'profile' => $user->only('display_name', 'phone', 'bio', 'favorite_genre'),
             'googleConnected' => $user->google_subject !== null,
+            'setupRequired' => $user->needsProfileSetup(),
+            'libraryCard' => $user->role === 'user' ? [
+                'number' => $user->libraryCardNumber(),
+                'issued' => $user->created_at?->format('M Y'),
+            ] : null,
         ]);
+    }
+
+    public function deferProfileSetup(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        if ($user->needsProfileSetup()) {
+            User::whereKey($user->id)->whereNull('profile_setup_deferred_at')
+                ->update(['profile_setup_deferred_at' => now()]);
+        }
+
+        return redirect()->route('library')->with('success', 'You can finish your profile from Account settings.');
     }
 
     public function update(AccountRequest $request): RedirectResponse
@@ -163,6 +179,10 @@ class AccountController extends Controller
             Inertia::clearHistory();
         }
 
+        if ($account->needsProfileSetup() && ! $user->needsProfileSetup()) {
+            return redirect()->route('library')->with('success', 'Profile setup complete.');
+        }
+
         return back()->with('success', 'Profile updated.');
     }
 
@@ -193,6 +213,7 @@ class AccountController extends Controller
         $request->session()->regenerate(true);
         Inertia::clearHistory();
 
-        return $this->dashboard()->with(['success' => "Welcome, {$user->name}", 'study_motion' => 'enter']);
+        return redirect()->route($user->needsProfileSetup() ? 'profile' : 'library')
+            ->with(['success' => "Welcome, {$user->name}", 'study_motion' => 'enter']);
     }
 }

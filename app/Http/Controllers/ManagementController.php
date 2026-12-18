@@ -66,7 +66,14 @@ class ManagementController extends Controller
         $filters = $request->validated();
         $users = User::select(['id', 'name', 'email', 'role', 'is_active', 'created_at'])
             ->withCount(['borrowings as active_loans' => fn ($query) => $query->where('status', 'borrowed')])
-            ->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($match) => $match->where('name', 'like', "%{$q}%")->orWhere('email', 'like', "%{$q}%")));
+            ->when($filters['q'] ?? null, function ($query, string $search) {
+                $memberId = User::idFromLibraryLookup($search);
+
+                $query->where(fn ($match) => $match->where('name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%")
+                    ->when($memberId, fn ($match) => $match->orWhere(fn ($member) => $member
+                        ->where('id', $memberId)->where('role', 'user'))));
+            });
 
         if (in_array($filters['status'] ?? null, ['active', 'inactive'])) {
             $users->where('is_active', $filters['status'] === 'active');
@@ -78,7 +85,12 @@ class ManagementController extends Controller
             default => $users->latest(),
         };
 
-        return Inertia::render('Users', ['users' => $users->orderByDesc('id')->paginate(12)->withQueryString(), 'filters' => (object) $filters]);
+        return Inertia::render('Users', [
+            'users' => $users->orderByDesc('id')->paginate(12)->withQueryString()->through(fn (User $user) => [
+                ...$user->toArray(), 'library_card_number' => $user->role === 'user' ? $user->libraryCardNumber() : null,
+            ]),
+            'filters' => (object) $filters,
+        ]);
     }
 
     public function setActive(LibraryRequest $request, User $user): RedirectResponse

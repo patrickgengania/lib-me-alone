@@ -290,11 +290,12 @@ class Circulation
         return CheckoutBlocked::because(CheckoutBlocked::COPIES, $message);
     }
 
-    /** @return array{member_name: string, member_id: int, book_title: string, copy_id: int|null, barcode: string|null, due_date: string|null, loan_id: int|null} */
+    /** @return array{member_name: string, member_id: int, library_card_number: string, book_title: string, copy_id: int|null, barcode: string|null, due_date: string|null, loan_id: int|null} */
     private function deskDetails(User $member, Book $book, ?BookCopy $copy, ?string $dueDate, ?int $loanId = null): array
     {
         return [
-            'member_name' => $member->name, 'member_id' => $member->id, 'book_title' => $book->title,
+            'member_name' => $member->name, 'member_id' => $member->id,
+            'library_card_number' => $member->libraryCardNumber(), 'book_title' => $book->title,
             'copy_id' => $copy?->id, 'barcode' => $copy?->barcode, 'due_date' => $dueDate, 'loan_id' => $loanId,
         ];
     }

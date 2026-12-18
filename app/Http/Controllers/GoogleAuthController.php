@@ -66,7 +66,8 @@ class GoogleAuthController extends Controller
         $request->session()->regenerate(true);
         Inertia::clearHistory();
 
-        return redirect()->route('library')->with(['success' => "Welcome, {$result->name}", 'study_motion' => 'enter']);
+        return redirect()->route($result->needsProfileSetup() ? 'profile' : 'library')
+            ->with(['success' => "Welcome, {$result->name}", 'study_motion' => 'enter']);
     }
 
     private function begin(Request $request, GoogleIdentity $google, ?int $userId = null): Response

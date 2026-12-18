@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { Link, useForm, usePage } from '@inertiajs/vue3';
 import FormErrors from './FormErrors.vue';
 import FormField from './FormField.vue';
@@ -8,6 +8,7 @@ import SubmitButton from './SubmitButton.vue';
 import { dateLabel } from '../format';
 
 const desk = useForm({ code: '', member_id: '', direction: 'out' });
+const deskForm = ref(null);
 const loading = ref(false);
 const preview = ref(null);
 const resolution = ref(null);
@@ -57,10 +58,12 @@ function confirm() {
         .post('/admin/desk', {
             preserveScroll: true,
             onError: () => { resolution.value = page.props.flash?.checkoutResolution ?? null; },
-            onSuccess: () => {
+            onSuccess: async () => {
                 checkinResult.value = page.props.flash?.checkinResult ?? null;
                 closePreview();
                 desk.reset('code');
+                await nextTick();
+                deskForm.value?.querySelector('#desk-code')?.focus({ preventScroll: true });
             },
         });
 }
@@ -69,13 +72,14 @@ function confirm() {
 <template>
     <section class="panel mb-5 p-4 sm:p-5">
         <h2 class="section-title mb-3">Quick desk</h2>
-        <form @submit.prevent="review">
+        <form ref="deskForm" @submit.prevent="review">
             <FormErrors v-if="!preview" :errors="desk.errors" prefix="desk-">
                 <Link v-if="resolution" :href="resolution.url" class="record-link">{{ resolution.label }}</Link>
             </FormErrors>
             <div class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <FormField id="desk-code" v-model="desk.code" label="ISBN or barcode" maxlength="80" :disabled="loading" required />
-                <FormField id="desk-member_id" v-model="desk.member_id" label="Member ID" type="number" min="1" :disabled="loading" required />
+                <FormField id="desk-member_id" v-model="desk.member_id" label="Library card number" placeholder="LBMA0001" maxlength="23"
+                    autocapitalize="characters" autocomplete="off" spellcheck="false" :disabled="loading" required />
                 <FormField id="desk-direction" v-model="desk.direction" label="Action" :disabled="loading" :options="[{ value: 'out', label: 'Check out' }, { value: 'in', label: 'Check in' }]" />
                 <SubmitButton :busy="loading" busy-label="Loading preview…">Preview transaction</SubmitButton>
             </div>
@@ -92,7 +96,7 @@ function confirm() {
                 <dl class="divide-y divide-line border-y border-line text-sm">
                     <div class="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 py-3"><dt class="text-muted">Book</dt><dd class="font-semibold wrap-anywhere">{{ preview.book_title }}</dd></div>
                     <div class="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 py-3"><dt class="text-muted">Copy barcode</dt><dd class="font-mono wrap-anywhere">{{ preview.barcode }}</dd></div>
-                    <div class="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 py-3"><dt class="text-muted">Member</dt><dd class="wrap-anywhere">{{ preview.member_name }} <span class="text-muted">(#{{ preview.member_id }})</span></dd></div>
+                    <div class="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 py-3"><dt class="text-muted">Member</dt><dd class="wrap-anywhere">{{ preview.member_name }} <span class="text-muted">({{ preview.library_card_number }})</span></dd></div>
                     <div class="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 py-3"><dt class="text-muted">Due date</dt><dd>{{ dateLabel(preview.due_date) }}</dd></div>
                 </dl>
                 <div class="mt-5 flex flex-wrap justify-end gap-2">

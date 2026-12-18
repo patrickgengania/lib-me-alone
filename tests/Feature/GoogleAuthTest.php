@@ -36,7 +36,7 @@ class GoogleAuthTest extends TestCase
         $this->fakeGoogle(['nonce' => $parameters['nonce']]);
 
         $this->get('/auth/google/callback?'.http_build_query(['state' => $parameters['state'], 'code' => 'test-code']))
-            ->assertRedirect('/')->assertSessionHas('success', 'Welcome, Google Reader')->assertSessionMissing('google_oauth');
+            ->assertRedirect('/profile')->assertSessionHas('success', 'Welcome, Google Reader')->assertSessionMissing('google_oauth');
 
         $this->assertAuthenticatedAs(User::sole());
         $this->assertDatabaseHas('users', ['email' => 'reader@gmail.com', 'role' => 'user', 'google_subject' => hash('sha256', 'google-id')]);

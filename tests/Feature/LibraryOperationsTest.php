@@ -49,13 +49,16 @@ class LibraryOperationsTest extends TestCase
         [$member, $other] = User::factory()->count(2)->create()->all();
         $book = Book::factory()->create(['quantity' => 2, 'available_quantity' => 2]);
         [$first, $second] = $book->copies()->orderBy('id')->get()->all();
-        $checkout = ['member_id' => $member->id, 'code' => $book->isbn, 'direction' => 'out'];
+        $checkout = ['member_id' => strtolower($member->libraryCardNumber()), 'code' => $book->isbn, 'direction' => 'out'];
         $previewUrl = '/admin/desk/preview?'.http_build_query($checkout);
         $this->actingAs($member)->getJson($previewUrl)->assertForbidden();
 
         $preview = $this->actingAs($admin)->getJson($previewUrl)->assertOk()
             ->assertJsonPath('member_name', $member->name)->assertJsonPath('book_title', $book->title)
+            ->assertJsonPath('library_card_number', $member->libraryCardNumber())
             ->assertJsonPath('barcode', $first->barcode)->assertJsonPath('due_date', today()->addDays(14)->toDateString())->json();
+        $this->getJson('/admin/desk/preview?'.http_build_query(['member_id' => $admin->libraryCardNumber()] + $checkout))
+            ->assertUnprocessable()->assertJsonValidationErrors('member_id');
         $this->assertDatabaseEmpty('borrowings');
         $this->assertSame(2, (int) $book->fresh()->available_quantity);
 
@@ -71,6 +74,8 @@ class LibraryOperationsTest extends TestCase
         $this->post('/admin/desk', $checkout + ['preview' => array_intersect_key($preview, array_flip($previewFields))])->assertSessionHas('success');
         $loan = Borrowing::where('user_id', $member->id)->sole();
         $this->assertSame($second->id, $loan->book_copy_id);
+        $this->get('/admin/borrowings?q='.$member->libraryCardNumber())
+            ->assertInertia(fn (Assert $page) => $page->has('records.data', 1)->where('records.data.0.id', $loan->id));
 
         $checkin = array_replace($checkout, ['direction' => 'in']);
         $checkinUrl = '/admin/desk/preview?'.http_build_query($checkin);

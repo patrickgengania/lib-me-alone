@@ -48,15 +48,16 @@ class AccountRequest extends FormRequest
     private function profileRules(array $name, array $email): array
     {
         $changingEmail = $this->has('email') && $this->input('email') !== $this->user()->email;
+        $needsSetup = $this->user()->needsProfileSetup();
 
         return [
             'name' => $name,
             'email' => ['sometimes', ...$email, Rule::unique('users', 'email')->ignore($this->user()),
                 ...($changingEmail ? [app(MailDomain::class)] : [])],
             'current_password' => $changingEmail ? ['required', 'string', 'current_password'] : ['exclude'],
-            'display_name' => ['sometimes', 'nullable', 'string', 'max:80'],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:32', 'regex:/\A[0-9+(). \-]+\z/'],
-            'student_id' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'display_name' => [...($needsSetup ? ['required'] : ['sometimes', 'nullable']), 'string', 'max:80'],
+            'phone' => [...($needsSetup ? ['required'] : ['sometimes', 'nullable']),
+                'string', 'max:32', 'regex:/\A[0-9+(). \-]+\z/'],
             'bio' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'favorite_genre' => ['sometimes', 'nullable', 'string', 'max:100'],
             'avatar' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=4096,max_height=4096'],

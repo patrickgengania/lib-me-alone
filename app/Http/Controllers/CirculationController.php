@@ -9,6 +9,7 @@ use App\Models\BookHold;
 use App\Models\Borrowing;
 use App\Models\Category;
 use App\Models\LibrarySetting;
+use App\Models\User;
 use App\Services\Circulation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -135,9 +136,10 @@ class CirculationController extends Controller
             $records->where(function ($match) use ($search, $admin) {
                 $match->whereHas('book', fn ($books) => $books->search($search));
                 if ($admin) {
+                    $memberId = User::idFromLibraryLookup($search);
                     $match->orWhereHas('copy', fn ($copies) => $copies->where('barcode', 'like', "%{$search}%"))
                         ->orWhereHas('user', fn ($users) => $users->where('name', 'like', "%{$search}%")
-                            ->orWhere('email', 'like', "%{$search}%")->when(ctype_digit($search), fn ($query) => $query->orWhereKey((int) $search)));
+                            ->orWhere('email', 'like', "%{$search}%")->when($memberId, fn ($query) => $query->orWhereKey($memberId)));
                 }
             });
         }

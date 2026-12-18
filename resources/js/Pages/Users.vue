@@ -33,12 +33,12 @@ function toggle(user) {
     <AppShell title="Users">
         <PageTitle title="Users" description="Find library accounts and control member access." />
         <section class="panel">
-            <FilterBar url="/admin/users" :filters="filters" :fields="fields" placeholder="Name or email address" />
+            <FilterBar url="/admin/users" :filters="filters" :fields="fields" placeholder="Name, email, or library card number" />
             <DataTable :columns="[['account', 'Account', filters.sort === 'name' ? 'ascending' : undefined], ['role', 'Role'], ['state', 'Status'], ['active_loans', 'Active loans'], ['joined', 'Joined'], ['actions', 'Actions']]" :rows="users.data" label="Library users">
                 <template #account="{ row }">
                     <Link v-if="row.role === 'user'" :href="'/admin/users/' + row.id" class="record-link">{{ row.name }}</Link>
                     <p v-else class="font-semibold">{{ row.name }}</p>
-                    <p class="mt-0.5 text-xs text-muted">{{ row.role === 'user' ? '#' + row.id + ' · ' : '' }}{{ row.email }}</p>
+                    <p class="mt-0.5 text-xs text-muted"><span v-if="row.library_card_number">{{ row.library_card_number }} · </span>{{ row.email }}</p>
                 </template>
                 <template #role="{ row }">{{ row.role === 'admin' ? 'Administrator' : 'Library member' }}</template>
                 <template #state="{ row }"><StatusBadge :status="row.is_active ? 'active' : 'inactive'" /></template>

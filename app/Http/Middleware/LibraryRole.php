@@ -24,6 +24,10 @@ class LibraryRole
 
         abort_unless($role === null || $user?->role === $role, 403);
 
+        if ($user?->needsProfileSetup() && ! $request->routeIs('profile', 'profile.*', 'user.profile', 'user.profile.*')) {
+            return redirect()->route('profile', status: $request->isMethodSafe() ? 302 : 303);
+        }
+
         return $next($request);
     }
 }

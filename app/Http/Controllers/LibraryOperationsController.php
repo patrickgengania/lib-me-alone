@@ -92,6 +92,7 @@ class LibraryOperationsController extends Controller
 
     private function deskInput(Request $request): array
     {
+        $request->merge(['member_id' => User::idFromLibraryLookup($request->input('member_id'))]);
         $data = $request->validate([
             'member_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'user')],
             'code' => ['required', 'string', 'max:80'],
@@ -101,6 +102,9 @@ class LibraryOperationsController extends Controller
             'preview.barcode' => ['required_with:preview', 'string', 'max:80'],
             'preview.due_date' => ['nullable', 'date_format:Y-m-d'],
             'preview.loan_id' => ['nullable', 'integer', 'min:1'],
+        ], [
+            'member_id.required' => 'Enter a library card number such as LBMA0001.',
+            'member_id.exists' => 'No member matches this library card number.',
         ]);
         $copy = BookCopy::where('barcode', strtoupper(trim($data['code'])))->first();
         $book = $copy ? Book::withTrashed()->find($copy->book_id)
@@ -180,7 +184,7 @@ class LibraryOperationsController extends Controller
             });
 
         return Inertia::render('MemberDetail', [
-            'member' => $user->only('id', 'name', 'email', 'is_active'),
+            'member' => [...$user->only('id', 'name', 'email', 'is_active'), 'library_card_number' => $user->libraryCardNumber()],
             'loans' => $loans,
             'today' => Circulation::date()->toDateString(),
             'balance' => $ledger->balance($user, $rate),

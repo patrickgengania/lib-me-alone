@@ -1,5 +1,6 @@
 
 const assert = require('node:assert/strict');
+const { unlink } = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { chromium } = require('playwright-core');
@@ -53,6 +54,7 @@ async function verifyLayout(page, routes, widths) {
         channel: 'chrome',
         headless: true,
     });
+    let uploadedAvatar;
     try {
         const publicContext = await browser.newContext({ reducedMotion: 'reduce' });
         const staffContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -189,6 +191,15 @@ async function verifyLayout(page, routes, widths) {
         await reader.locator('#password').fill(password);
         await reader.locator('#password_confirmation').fill(password);
         await reader.getByRole('button', { name: 'Create account', exact: true }).click();
+        await reader.waitForURL(base + '/profile');
+        await reader.getByRole('heading', { name: 'Complete your profile', exact: true }).waitFor();
+        await reader.getByRole('heading', { name: 'Library card', exact: true }).waitFor();
+        const profileCardNumber = (await reader.getByTestId('library-card-number').innerText()).trim();
+        assert.match(profileCardNumber, /^LBMA\d{4,}$/);
+        const cardBarcode = reader.getByRole('img', { name: 'Library card barcode' });
+        await cardBarcode.waitFor();
+        assert.equal(await cardBarcode.locator('rect[fill="black"]').count(), (profileCardNumber.length + 2) * 3 + 4);
+        await reader.getByRole('button', { name: 'Fill out later', exact: true }).click();
         await reader.waitForURL(base + '/');
         await reader.locator('.study-case').waitFor();
         assert.equal(await reader.getByRole('link', { name: 'Add book' }).count(), 0);
@@ -233,7 +244,7 @@ async function verifyLayout(page, routes, widths) {
         await staff.getByText('Library rules saved.', { exact: true }).waitFor();
         await staff.goto(base + '/admin/borrowings');
         const memberProfile = await staff.getByRole('link', { name: 'Browser Reader', exact: true }).getAttribute('href');
-        const deskMemberId = memberProfile.split('/').at(-1);
+        const deskCardNumber = 'LBMA' + memberProfile.split('/').at(-1).padStart(4, '0');
         await staff.getByRole('button', { name: 'Approve ' + title }).click();
         await staff.getByRole('button', { name: 'Approve request', exact: true }).click();
         await staff.getByText('Request approved and loan started.').waitFor();
@@ -340,7 +351,8 @@ async function verifyLayout(page, routes, widths) {
         await staff.goto(base + '/admin/dashboard');
         const quickDesk = staff.getByRole('heading', { name: 'Quick desk' }).locator('..');
         await quickDesk.getByLabel('ISBN or barcode').fill(copyBarcode);
-        await quickDesk.getByLabel('Member ID').fill(deskMemberId);
+        assert.equal(profileCardNumber, deskCardNumber);
+        await quickDesk.getByLabel('Library card number').fill(profileCardNumber);
         await quickDesk.getByRole('button', { name: 'Preview transaction', exact: true }).click();
         const checkoutPreview = staff.getByRole('dialog', { name: 'Preview checkout' });
         await checkoutPreview.getByText(title, { exact: true }).waitFor();
@@ -349,8 +361,11 @@ async function verifyLayout(page, routes, widths) {
         await checkoutPreview.getByText('Due date', { exact: true }).waitFor();
         await checkoutPreview.getByRole('button', { name: 'Confirm checkout', exact: true }).click();
         await staff.getByText('Copy checked out.', { exact: true }).waitFor();
+        await staff.waitForFunction(() => document.activeElement?.id === 'desk-code');
+        assert.equal(await quickDesk.getByLabel('ISBN or barcode').inputValue(), '');
+        assert.equal(await quickDesk.getByLabel('Library card number').inputValue(), deskCardNumber);
         await quickDesk.getByLabel('ISBN or barcode').fill(copyBarcode);
-        await quickDesk.getByRole('button', { name: 'Preview transaction', exact: true }).click();
+        await quickDesk.getByLabel('ISBN or barcode').press('Enter');
         await quickDesk.getByText('This member already has an active loan for the title.', { exact: true }).waitFor();
         assert.equal(await quickDesk.getByRole('link', { name: 'Review member loans', exact: true }).getAttribute('href'), memberProfile + '#member-loans');
         await quickDesk.getByLabel('Action', { exact: true }).selectOption('in');
@@ -361,6 +376,9 @@ async function verifyLayout(page, routes, widths) {
         await checkinPreview.getByRole('button', { name: 'Confirm check-in', exact: true }).click();
         await staff.getByText('Copy checked in.', { exact: true }).waitFor();
         await quickDesk.getByText('Reshelve at Bay 12.', { exact: true }).waitFor();
+        await staff.waitForFunction(() => document.activeElement?.id === 'desk-code');
+        assert.equal(await quickDesk.getByLabel('ISBN or barcode').inputValue(), '');
+        assert.equal(await quickDesk.getByLabel('Library card number').inputValue(), deskCardNumber);
 
         await staff.goto(base + staffBook);
         await staff.getByRole('button', { name: 'Remove book', exact: true }).click();
@@ -371,16 +389,45 @@ async function verifyLayout(page, routes, widths) {
         await reader.getByRole('button', { name: /^Account menu/ }).click();
         await reader.getByRole('link', { name: 'Profile', exact: true }).click();
         await reader.waitForURL(base + '/profile');
+        assert.equal(await reader.getByLabel('Student ID', { exact: true }).count(), 0);
         const avatarFile = reader.locator('#profile-avatar');
-        await avatarFile.setInputFiles({ name: 'preview.png', mimeType: 'image/png',
-            buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=', 'base64') });
+        const avatarData = await reader.evaluate(() => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 800;
+            canvas.height = 500;
+            const context = canvas.getContext('2d');
+            context.fillStyle = '#ff0000';
+            context.fillRect(0, 0, 650, 500);
+            context.fillStyle = '#0000ff';
+            context.fillRect(650, 0, 150, 500);
+            return canvas.toDataURL().split(',')[1];
+        });
+        await avatarFile.setInputFiles({ name: 'preview.png', mimeType: 'image/png', buffer: Buffer.from(avatarData, 'base64') });
+        const cropDialog = reader.getByRole('dialog', { name: 'Crop profile picture' });
+        const cropPreview = cropDialog.getByRole('img', { name: 'Cropped profile picture preview' });
+        await cropPreview.waitFor();
+        await cropDialog.getByLabel('Zoom', { exact: true }).press('End');
+        await cropDialog.getByLabel('Horizontal position').press('End');
+        assert.deepEqual(await cropPreview.evaluate((canvas) =>
+            Array.from(canvas.getContext('2d').getImageData(256, 256, 1, 1).data)), [0, 0, 255, 255]);
+        await cropDialog.getByRole('button', { name: 'Use photo', exact: true }).click();
+        await cropDialog.waitFor({ state: 'hidden' });
         await reader.getByRole('img', { name: 'Profile picture preview' }).waitFor();
-        await reader.getByRole('button', { name: 'Clear selection' }).click();
+        await reader.getByRole('button', { name: 'Save profile', exact: true }).click();
+        await reader.getByText('Profile updated.', { exact: true }).waitFor();
+        const savedAvatar = reader.locator('img[alt="Profile picture preview"][src^="/uploads/avatars/"]');
+        await savedAvatar.waitFor();
+        const savedAvatarPath = await savedAvatar.getAttribute('src');
+        assert.match(savedAvatarPath, /^\/uploads\/avatars\/[A-Za-z0-9]+\.(?:webp|png)$/);
+        uploadedAvatar = path.basename(savedAvatarPath);
+        await reader.waitForFunction(() => document.querySelector('img[alt="Profile picture preview"]')?.naturalWidth === 512);
+        assert.equal(await savedAvatar.evaluate((img) => img.naturalHeight), 512);
         await reader.getByLabel('Display name / username').fill('Reader Alias');
         await reader.locator('#email').fill(updatedMember);
         await reader.locator('#profile_current_password').fill(password);
         await reader.getByRole('button', { name: 'Save profile', exact: true }).click();
-        await reader.getByText('Profile updated.', { exact: true }).waitFor();
+        await reader.waitForFunction((email) => document.querySelector('#email')?.value === email
+            && !document.querySelector('#profile_current_password'), updatedMember);
         assert.equal(await reader.locator('#email').inputValue(), updatedMember);
         assert.equal(await reader.getByLabel('Display name / username').inputValue(), 'Reader Alias');
 
@@ -417,5 +464,6 @@ async function verifyLayout(page, routes, widths) {
         console.log('Chrome smoke passed: shared theme, role access, profile changes, catalog and copy operations, reading room, borrowing, and 80 viewport/page checks.');
     } finally {
         await browser.close();
+        if (uploadedAvatar) await unlink(path.join(__dirname, '../../public/uploads/avatars', uploadedAvatar));
     }
 })().catch((error) => { console.error(error, browserErrors, statuses); process.exitCode = 1; });

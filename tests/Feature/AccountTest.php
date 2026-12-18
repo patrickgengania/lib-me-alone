@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Book;
 use App\Models\User;
 use App\Rules\MailDomain;
 use Database\Seeders\AdminSeeder;
@@ -32,7 +33,7 @@ class AccountTest extends TestCase
         $this->post('/register', [
             'name' => 'Mina Shaw', 'email' => 'MINA@example.test', 'role' => 'admin',
             'password' => 'ReaderPass123!', 'password_confirmation' => 'ReaderPass123!',
-        ])->assertRedirect('/');
+        ])->assertRedirect('/profile')->assertSessionHas('study_motion', 'enter');
 
         $user = User::where('email', 'mina@example.test')->firstOrFail();
         $this->assertAuthenticatedAs($user);
@@ -40,6 +41,60 @@ class AccountTest extends TestCase
         Mail::assertNothingSent();
         $this->assertSame('user', $user->role);
         $this->assertTrue(Hash::check('ReaderPass123!', $user->password));
+        $this->get('/profile')->assertInertia(fn (Assert $page) => $page
+            ->where('libraryCard.number', 'LBMA0001'));
+    }
+
+    public function test_incomplete_members_must_save_the_required_details_before_browsing(): void
+    {
+        $member = User::factory()->withPendingProfileSetup()->create();
+        $book = Book::factory()->create();
+        $this->post('/login', ['email' => $member->email, 'password' => 'password'])->assertRedirect('/profile');
+        $this->get('/')->assertRedirect('/profile');
+        $this->get('/user/dashboard')->assertRedirect('/profile');
+        $this->post("/user/books/{$book->id}/borrow")->assertStatus(303)->assertRedirect('/profile');
+        $this->get('/profile')->assertInertia(fn (Assert $page) => $page->component('Profile')
+            ->where('setupRequired', true)->where('auth.user.id', $member->id));
+
+        $this->from('/profile')->patch('/profile', ['name' => $member->name])
+            ->assertRedirect('/profile')->assertSessionHasErrors(['display_name', 'phone']);
+
+        $this->patch('/profile', ['name' => $member->name, 'display_name' => 'Library Reader', 'student_id' => 'S-123'])
+            ->assertSessionHasErrors('phone');
+
+        $this->patch('/profile', ['name' => $member->name, 'display_name' => 'Library Reader', 'phone' => '09171234567', 'id' => 9000])
+            ->assertRedirect('/')->assertSessionHas('success', 'Profile setup complete.');
+        $this->assertDatabaseHas('users', ['id' => $member->id, 'display_name' => 'Library Reader', 'phone' => '09171234567']);
+        $this->actingAs($member->fresh())->get('/user/dashboard')->assertOk();
+        $this->get('/profile')->assertInertia(fn (Assert $page) => $page
+            ->where('setupRequired', false)->where('auth.user.id', $member->id));
+    }
+
+    public function test_members_can_defer_profile_setup_across_sign_ins(): void
+    {
+        $member = User::factory()->withPendingProfileSetup()->create();
+        $this->post('/profile/defer-setup')->assertRedirect('/login');
+
+        $this->actingAs($member)->post('/profile/defer-setup', ['user_id' => 9000])->assertRedirect('/');
+        $this->assertNotNull($member->fresh()->profile_setup_deferred_at);
+        $this->post('/logout')->assertRedirect('/login');
+        $this->post('/login', ['email' => $member->email, 'password' => 'password'])->assertRedirect('/');
+        $this->get('/user/dashboard')->assertOk();
+        $this->get('/profile')->assertInertia(fn (Assert $page) => $page
+            ->where('setupRequired', false)->where('auth.user.id', $member->id));
+    }
+
+    public function test_staff_can_find_a_member_by_their_permanent_id(): void
+    {
+        $admin = User::factory()->withPendingProfileSetup()->create(['role' => 'admin']);
+        User::factory()->count(2)->create();
+        $member = User::factory()->withPendingProfileSetup()->create();
+
+        $this->actingAs($admin)->post('/profile/defer-setup')->assertForbidden();
+        $this->get('/admin/users?q='.strtolower($member->libraryCardNumber()))
+            ->assertInertia(fn (Assert $page) => $page->component('Users')
+                ->has('users.data', 1)->where('users.data.0.id', $member->id)
+                ->where('users.data.0.library_card_number', $member->libraryCardNumber()));
     }
 
     public function test_invalid_login_remember_me_and_logout(): void
@@ -160,20 +215,20 @@ class AccountTest extends TestCase
     public function test_profile_saves_private_fields_and_replaces_valid_avatars(): void
     {
         Storage::fake('avatars', ['url' => '/uploads/avatars']);
-        $user = User::factory()->create();
-        $data = ['name' => 'New Name', 'display_name' => 'Reader', 'phone' => '+1 123 4567', 'student_id' => 'S-001',
+        $user = User::factory()->create(['student_id' => 'S-001']);
+        $data = ['name' => 'New Name', 'display_name' => 'Reader', 'phone' => '+1 123 4567',
             'bio' => 'A reader.', 'favorite_genre' => 'Mystery'];
 
         $this->actingAs($user)->patch('/profile', $data + ['avatar' => UploadedFile::fake()->create('script.php', 1, 'text/plain')])
             ->assertSessionHasErrors('avatar');
         $this->patch('/profile', $data + ['avatar' => UploadedFile::fake()->image('portrait.png')->size(2049)])
             ->assertSessionHasErrors('avatar');
-        $this->patch('/profile', $data + ['avatar' => UploadedFile::fake()->image('portrait.png')])->assertSessionHas('success');
+        $this->patch('/profile', $data + ['avatar' => UploadedFile::fake()->image('portrait.png'), 'student_id' => 'S-999'])->assertSessionHas('success');
 
-        $this->assertDatabaseHas('users', ['id' => $user->id, ...$data]);
+        $this->assertDatabaseHas('users', ['id' => $user->id, ...$data, 'student_id' => 'S-001']);
         $original = $user->fresh()->avatar_url;
         Storage::disk('avatars')->assertExists(basename($original));
-        $this->actingAs($user->fresh())->get('/profile')->assertInertia(fn (Assert $page) => $page->where('profile.student_id', 'S-001')
+        $this->actingAs($user->fresh())->get('/profile')->assertInertia(fn (Assert $page) => $page->missing('profile.student_id')
             ->where('auth.user.avatar_url', $original)->missing('auth.user.phone')->missing('auth.user.bio'));
 
         $this->patch('/profile', $data + ['avatar' => UploadedFile::fake()->createWithContent('new.jpg', file_get_contents(public_path('images/study-covers/9780141439846.jpg')))])->assertSessionHas('success');
