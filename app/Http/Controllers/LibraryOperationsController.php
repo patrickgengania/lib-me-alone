@@ -316,7 +316,8 @@ class LibraryOperationsController extends Controller
                 }
                 foreach ($loans->lazyById(250) as $loan) {
                     Csv::writeRow($out, [$loan->user_id, $loan->user->name, $loan->book->title, $loan->book->isbn,
-                        $loan->copy?->barcode, $loan->requested_at, $loan->due_date?->toDateString(), $loan->returned_date?->toDateString(), $loan->status, $loan->lost_date?->toDateString()]);
+                        $loan->copy?->barcode, $loan->requested_at?->setTimezone(config('library.timezone'))->toDateTimeString(),
+                        $loan->due_date?->toDateString(), $loan->returned_date?->toDateString(), $loan->status, $loan->lost_date?->toDateString()]);
                 }
             }
             fclose($out);

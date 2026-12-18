@@ -108,13 +108,13 @@ class CirculationTest extends TestCase
         $this->assertDatabaseCount('borrowings', 0);
     }
 
-    #[TestWith(['2026-12-18 16:00:00', '2026-12-18', 'returned_early'])]
-    #[TestWith(['2026-12-31 02:00:00', '2026-12-30', 'returned_on_time'])]
-    #[TestWith(['2026-12-31 16:00:00', '2026-12-31', 'returned_late'])]
+    #[TestWith(['2026-12-18 16:00:00', '2026-12-19', 'returned_early'])]
+    #[TestWith(['2026-12-30 15:59:59', '2026-12-30', 'returned_on_time'])]
+    #[TestWith(['2026-12-30 16:00:00', '2026-12-31', 'returned_late'])]
     public function test_staff_receipt_completes_a_member_return_once(string $receivedAt, string $returnedDate, string $returnStatus): void
     {
-        config(['library.timezone' => 'America/New_York']);
-        $this->travelTo(Carbon::parse('2026-12-16 16:00:00', 'UTC'));
+        config(['library.timezone' => 'Asia/Manila']);
+        $this->travelTo(Carbon::parse('2026-12-16 15:00:00', 'UTC'));
         $member = User::factory()->create();
         $admin = User::factory()->create(['role' => 'admin']);
         $book = Book::factory()->create(['quantity' => 1, 'available_quantity' => 1]);
@@ -163,6 +163,8 @@ class CirculationTest extends TestCase
             ->where('records.data.0.returned_at', Carbon::parse($receivedAt, 'UTC')->toISOString())
             ->where('records.data.0.return_status', $returnStatus);
         $this->get('/admin/borrowing-history?status=returned')->assertInertia($assertHistory);
+        $export = $this->get('/admin/exports/borrowing-history')->assertDownload('borrowing-history.csv');
+        $this->assertStringContainsString('2026-12-16 23:00:00', $export->streamedContent());
         $this->actingAs($member)->patch($requestUrl)->assertSessionHasErrors(['action' => 'Only an active loan can be returned.']);
         $this->get('/user/borrowing-history')->assertInertia($assertHistory);
         $this->get('/user/borrowings')->assertInertia(fn (Assert $page) => $page->has('records.data', 0));

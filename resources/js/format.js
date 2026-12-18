@@ -1,18 +1,26 @@
+export const defaultLibraryTimezone = 'Asia/Manila';
 const dateFormatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-const moneyFormatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const moneyFormatter = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
+
+function parseTimestamp(value) {
+    return new Date(value.includes(' ') ? value.replace(' ', 'T') + 'Z' : value);
+}
 
 export function moneyLabel(cents) {
     return moneyFormatter.format(cents / 100);
 }
 
-export function dateLabel(value) {
-    return value ? dateFormatter.format(new Date(value)) : '—';
+export function dateLabel(value, timeZone) {
+    if (!value) return '—';
+    return timeZone
+        ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone }).format(parseTimestamp(value))
+        : dateFormatter.format(new Date(value));
 }
 
-export function timestampLabel(value, timeZone) {
+export function timestampLabel(value, timeZone = defaultLibraryTimezone) {
     if (!value) return '—';
     return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone })
-        .format(new Date(value.includes(' ') ? value.replace(' ', 'T') + 'Z' : value));
+        .format(parseTimestamp(value));
 }
 
 export function loanStatus(record, today) {

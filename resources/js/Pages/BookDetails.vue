@@ -13,7 +13,7 @@ import Icon from '../Components/Icon.vue';
 import PageTitle from '../Components/PageTitle.vue';
 import StatusBadge from '../Components/StatusBadge.vue';
 
-const props = defineProps({ book: { type: Object, required: true }, admin: Boolean, openLoan: Boolean, onLoan: Boolean, copies: Object, copyFilters: Object, copyDispositions: Object, staffHolds: Object, hold: Object, saved: Object });
+const props = defineProps({ book: { type: Object, required: true }, admin: Boolean, openLoan: Boolean, onLoan: Boolean, copies: Object, copyFilters: Object, copyDispositions: Object, staffHolds: Object, hold: Object, saved: Object, libraryTimezone: String });
 const action = ref(null);
 const processing = ref(false);
 const base = computed(() => props.admin ? '/admin/books' : '/user/books');
@@ -78,7 +78,7 @@ function remove() {
                 <template v-if="!admin">
                     <button v-if="(available || hold?.status === 'ready') && !openLoan" type="button" class="button button-primary mt-4 w-full" @click="borrow"><Icon name="bookmark" :size="17" />Request to borrow</button>
                     <Link v-else-if="openLoan" href="/user/borrowings" class="button button-secondary mt-4 w-full">View your request or loan</Link>
-                    <p v-if="hold?.status === 'ready'" class="mt-3 text-sm text-success">Ready for pickup by {{ timestampLabel(hold.pickup_deadline) }}</p>
+                    <p v-if="hold?.status === 'ready'" class="mt-3 text-sm text-success">Ready for pickup by {{ timestampLabel(hold.pickup_deadline, libraryTimezone) }}</p>
                     <p v-else-if="hold?.status === 'expired'" class="mt-3 text-sm text-muted">Pickup window expired</p>
                     <p v-else-if="hold" class="mt-3 text-sm text-muted">Waitlist position {{ hold.position }}. We’ll notify you when your copy is ready.</p>
                     <button v-if="hold" type="button" class="button button-secondary mt-3 w-full" @click="action = cancelReservationAction(book)">Cancel reservation</button>
@@ -110,7 +110,7 @@ function remove() {
             <ul class="divide-y divide-line">
                 <li v-for="entry in staffHolds.data" :key="entry.id" class="flex flex-wrap items-center gap-2 py-2">
                     <Link :href="'/admin/users/' + entry.user.id" class="record-link">{{ entry.user.name }}</Link>
-                    <span class="text-sm text-muted">{{ entry.pickup_deadline ? entry.copy?.barcode + ' · Pick up by ' + timestampLabel(entry.pickup_deadline) : 'Waiting for a copy' }}</span>
+                    <span class="text-sm text-muted">{{ entry.pickup_deadline ? entry.copy?.barcode + ' · Pick up by ' + timestampLabel(entry.pickup_deadline, libraryTimezone) : 'Waiting for a copy' }}</span>
                     <button type="button" class="record-link text-danger" @click="cancelStaffHold(entry)">Cancel hold</button>
                 </li>
             </ul>

@@ -87,7 +87,7 @@ function recordPayment() {
             <form v-if="paymentLoan" class="space-y-4" @submit.prevent="recordPayment">
                 <p class="text-sm text-muted">{{ paymentLoan.book.title }} · {{ moneyLabel(paymentLoan.balance_cents) }} outstanding</p>
                 <FormErrors :errors="payment.errors" />
-                <FormField id="fine-payment-amount" v-model="payment.amount" label="Amount received (USD)" type="number" min="0.01" :max="paymentLoan.balance_cents / 100" step="0.01" required />
+                <FormField id="fine-payment-amount" v-model="payment.amount" label="Amount received (₱)" type="number" min="0.01" :max="paymentLoan.balance_cents / 100" step="0.01" required />
                 <FormField id="fine-payment-method" v-model="payment.method" label="Payment method" :options="methods" required />
                 <FormField id="fine-payment-reference" v-model="payment.reference" label="Payment reference" maxlength="100" />
                 <SubmitButton :busy="payment.processing">Record payment and open receipt</SubmitButton>

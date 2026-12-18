@@ -101,7 +101,7 @@ function renewLoan(loan) {
                 <p class="text-2xl leading-none font-semibold tabular-nums sm:text-3xl">{{ stats[key] }}</p>
                 <p class="mt-2 text-sm text-muted">{{ label }}</p>
                 <p v-if="key === 'return_requested' && oldestReturn" class="mt-1 text-xs text-muted">Oldest · {{ timestampLabel(oldestReturn, libraryTimezone) }}</p>
-                <p v-if="admin && key === 'pending' && oldestPending" class="mt-1 text-xs text-muted">Oldest · {{ timestampLabel(oldestPending) }}</p>
+                <p v-if="admin && key === 'pending' && oldestPending" class="mt-1 text-xs text-muted">Oldest · {{ timestampLabel(oldestPending, libraryTimezone) }}</p>
             </Link>
         </div>
 
@@ -125,7 +125,7 @@ function renewLoan(loan) {
                 <ul v-if="activity.length" class="divide-y divide-line">
                     <li v-for="entry in activity" :key="entry.id" class="px-4 py-3 sm:px-5">
                         <p class="text-sm font-semibold">{{ entry.description }}</p>
-                        <p class="text-xs text-muted">{{ entry.actor?.name || 'Library desk' }} · {{ timestampLabel(entry.created_at) }}</p>
+                        <p class="text-xs text-muted">{{ entry.actor?.name || 'Library desk' }} · {{ timestampLabel(entry.created_at, libraryTimezone) }}</p>
                     </li>
                 </ul>
                 <EmptyState v-else icon="history" title="No activity recorded yet" />

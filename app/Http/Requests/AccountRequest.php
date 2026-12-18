@@ -3,9 +3,9 @@
 namespace App\Http\Requests;
 
 use App\Rules\MailDomain;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 
 class AccountRequest extends FormRequest
 {
@@ -19,13 +19,24 @@ class AccountRequest extends FormRequest
     public function rules(): array
     {
         $email = ['bail', 'required', 'string', 'max:254', 'email:rfc'];
-        $password = ['bail', 'required', 'string', 'max:72', Password::min(8), 'confirmed',
-            function (string $attribute, string $value, \Closure $fail): void {
+        $password = ['bail', 'required', 'string', 'min:8', 'max:72',
+            function (string $attribute, string $value, Closure $fail): void {
                 if (strlen($value) > 72 || str_contains($value, "\0")) {
                     $fail('Choose a password that fits within 72 bytes and contains no null characters.');
                 }
+                foreach ([
+                    '/[A-Z]/' => 'Include at least 1 uppercase letter (A-Z).',
+                    '/[a-z]/' => 'Include at least 1 lowercase letter (a-z).',
+                    '/[0-9].*[0-9]/s' => 'Include at least 2 numbers (0-9).',
+                    '/[!@#$%^&*]/' => 'Include at least 1 special character (!@#$%^&*).',
+                ] as $pattern => $message) {
+                    if (! preg_match($pattern, $value)) {
+                        $fail($message);
+                    }
+                }
             },
         ];
+        $confirmation = ['bail', 'required', 'string', 'same:password'];
         $name = ['required', 'string', 'max:120'];
 
         return match ($this->route()->getName()) {
@@ -34,15 +45,27 @@ class AccountRequest extends FormRequest
                 'name' => $name,
                 'email' => [...$email, Rule::unique('users', 'email'), app(MailDomain::class)],
                 'password' => $password,
+                'password_confirmation' => $confirmation,
             ],
             'password.email' => ['email' => $email],
-            'password.update' => ['email' => $email, 'token' => ['required', 'string', 'max:255'], 'password' => $password],
+            'password.update' => [
+                'email' => $email,
+                'token' => ['required', 'string', 'max:255'],
+                'password' => $password,
+                'password_confirmation' => $confirmation,
+            ],
             'profile.update', 'admin.profile.update', 'user.profile.update' => $this->profileRules($name, $email),
             'profile.password', 'admin.profile.password', 'user.profile.password' => [
                 'current_password' => ['required', 'string', 'current_password'],
                 'password' => [...$password, 'different:current_password'],
+                'password_confirmation' => $confirmation,
             ],
         };
+    }
+
+    public function messages(): array
+    {
+        return ['password_confirmation.same' => 'Passwords must match.'];
     }
 
     private function profileRules(array $name, array $email): array

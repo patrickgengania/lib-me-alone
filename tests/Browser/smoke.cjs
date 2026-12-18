@@ -75,6 +75,7 @@ async function verifyLayout(page, routes, widths) {
         const instant = await clock.evaluate((element) => {
             const pageData = document.getElementById('app').dataset.page ?? document.querySelector('script[data-page="app"]').textContent;
             const timeZone = JSON.parse(pageData).props.libraryTimezone;
+            if (timeZone !== 'Asia/Manila') throw new Error('Expected Philippine time in the header');
             const date = new Date(element.dateTime);
             const expectedTime = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'long' }).format(date);
             const expectedDate = new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'medium' }).format(date);
@@ -188,8 +189,16 @@ async function verifyLayout(page, routes, widths) {
         await reader.goto(base + '/register');
         await reader.locator('#name').fill('Browser Reader');
         await reader.locator('#email').fill(member);
+        await reader.locator('#password').fill('word');
+        await reader.getByText('Weak', { exact: true }).waitFor();
+        await reader.locator('#password').fill('Member12!');
+        await reader.getByText('Medium', { exact: true }).waitFor();
+        await reader.locator('#password_confirmation').fill('Member13!');
+        await reader.getByText('Passwords must match.', { exact: true }).waitFor();
         await reader.locator('#password').fill(password);
+        await reader.getByText('Strong', { exact: true }).waitFor();
         await reader.locator('#password_confirmation').fill(password);
+        await reader.getByText('Passwords match.', { exact: true }).waitFor();
         await reader.getByRole('button', { name: 'Create account', exact: true }).click();
         await reader.waitForURL(base + '/profile');
         await reader.getByRole('heading', { name: 'Complete your profile', exact: true }).waitFor();
@@ -434,6 +443,8 @@ async function verifyLayout(page, routes, widths) {
         const widths = [[375,812], [667,375], [768,1024], [1440,1000]];
         await verifyLayout(staff, ['/admin/dashboard', '/admin/books', '/admin/books/create', '/admin/categories', '/admin/users', '/admin/borrowings', '/admin/borrowing-history', '/admin/profile', '/admin/settings'], widths);
         await verifyLayout(reader, ['/user/dashboard', '/user/books', '/user/borrowings', '/user/borrowing-history', '/user/fines', '/user/profile', '/notifications', '/reading-room?shelf=favorites'], widths);
+        await reader.goto(base + '/user/fines');
+        await reader.getByText('Outstanding balance', { exact: true }).locator('..').getByText('₱0.00', { exact: true }).waitFor();
         await reader.setViewportSize({ width: 375, height: 812 });
         await reader.goto(base + '/user/books');
         await reader.screenshot({ path: path.join(os.tmpdir(), 'catalog-mobile.png'), fullPage: true });

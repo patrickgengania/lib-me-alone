@@ -4,13 +4,14 @@ import { Head, Link, useForm, usePage, usePoll } from '@inertiajs/vue3';
 import Icon from './Icon.vue';
 import ModalDialog from './ModalDialog.vue';
 import Toast from './Toast.vue';
+import { defaultLibraryTimezone } from '../format';
 import { studyViewTransition } from '../studyMotion';
 
 defineProps({ title: String, largeBanner: Boolean });
 const page = usePage();
 const now = ref(new Date());
 const clockFormats = computed(() => {
-    const timeZone = page.props.libraryTimezone || 'UTC';
+    const timeZone = page.props.libraryTimezone || defaultLibraryTimezone;
     return {
         date: new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric', year: 'numeric' }),
         time: new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' }),

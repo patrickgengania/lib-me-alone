@@ -8,6 +8,7 @@ import FormField from '../Components/FormField.vue';
 import Icon from '../Components/Icon.vue';
 import LibraryCardBarcode from '../Components/LibraryCardBarcode.vue';
 import PageTitle from '../Components/PageTitle.vue';
+import PasswordFields from '../Components/PasswordFields.vue';
 import SubmitButton from '../Components/SubmitButton.vue';
 
 const props = defineProps({ profile: Object, googleConnected: Boolean, setupRequired: Boolean, libraryCard: Object });
@@ -170,8 +171,9 @@ function changePassword() {
                     <h2 class="section-title">Change password</h2>
                     <FormErrors :errors="credentials.errors" />
                     <FormField id="current_password" v-model="credentials.current_password" label="Current password" type="password" autocomplete="current-password" :error="credentials.errors.current_password" required />
-                    <FormField id="password" v-model="credentials.password" label="New password" type="password" autocomplete="new-password" hint="Use at least 8 characters." maxlength="72" :error="credentials.errors.password" required />
-                    <FormField id="password_confirmation" v-model="credentials.password_confirmation" label="Confirm new password" type="password" autocomplete="new-password" maxlength="72" :error="credentials.errors.password_confirmation" required />
+                    <PasswordFields v-model:password="credentials.password" v-model:confirmation="credentials.password_confirmation"
+                        label="New password" confirmation-label="Confirm new password" :errors="credentials.errors"
+                        @update:password="credentials.clearErrors('password', 'password_confirmation')" @update:confirmation="credentials.clearErrors('password_confirmation')" />
                     <SubmitButton :busy="credentials.processing">Update password</SubmitButton>
                 </form>
                 <section v-if="$page.props.googleSignIn || googleConnected" class="panel space-y-3 p-5 sm:p-6">

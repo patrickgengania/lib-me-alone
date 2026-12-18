@@ -14,7 +14,7 @@ import { timestampLabel } from '../format';
 
 const props = defineProps({
     sessions: Object, shelves: Array, stocktake: Object, items: Object,
-    findings: Object, counts: Object, finding: String,
+    findings: Object, counts: Object, finding: String, libraryTimezone: String,
 });
 const indexUrl = '/admin/stocktakes';
 const reportUrl = computed(() => indexUrl + '/' + props.stocktake?.id);
@@ -91,7 +91,7 @@ function confirmFinish() {
             <section class="panel">
                 <DataTable :columns="sessionColumns" :rows="sessions.data" label="Stocktake reports">
                     <template #shelf="{ row }"><Link :href="indexUrl + '/' + row.id" class="record-link">{{ row.shelf_location ?? 'Unassigned copies' }}</Link></template>
-                    <template #created="{ row }">{{ timestampLabel(row.created_at) }}</template>
+                    <template #created="{ row }">{{ timestampLabel(row.created_at, libraryTimezone) }}</template>
                     <template #status="{ row }"><span class="badge" :data-tone="row.completed_at ? 'green' : 'amber'">{{ row.completed_at ? 'Completed' : 'In progress' }}</span></template>
                     <template #empty><EmptyState icon="clipboard" title="No stocktakes yet" /></template>
                 </DataTable>
@@ -121,7 +121,7 @@ function confirmFinish() {
                     <template #copy="{ row }">{{ row.copy_status }} <span class="text-muted">· {{ row.condition }}</span></template>
                     <template #finding="{ row }">
                         <span class="badge" :data-tone="findingTones[row.finding]">{{ findings[row.finding] }}</span>
-                        <p v-if="row.scanned_at" class="mt-1 text-xs text-muted">{{ timestampLabel(row.scanned_at) }}</p>
+                        <p v-if="row.scanned_at" class="mt-1 text-xs text-muted">{{ timestampLabel(row.scanned_at, libraryTimezone) }}</p>
                     </template>
                     <template #resolution="{ row }">
                         <span v-if="row.resolution">{{ resolutions[row.resolution] }}</span>

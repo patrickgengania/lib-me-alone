@@ -11,7 +11,7 @@ import Pagination from '../Components/Pagination.vue';
 import StatusBadge from '../Components/StatusBadge.vue';
 import { accountStatuses, dateLabel, sortByDate } from '../format';
 
-defineProps({ users: Object, filters: Object });
+defineProps({ users: Object, filters: Object, libraryTimezone: String });
 const action = ref(null);
 const fields = [
     { key: 'status', label: 'Status', options: accountStatuses },
@@ -42,7 +42,7 @@ function toggle(user) {
                 </template>
                 <template #role="{ row }">{{ row.role === 'admin' ? 'Administrator' : 'Library member' }}</template>
                 <template #state="{ row }"><StatusBadge :status="row.is_active ? 'active' : 'inactive'" /></template>
-                <template #joined="{ row }">{{ dateLabel(row.created_at) }}</template>
+                <template #joined="{ row }">{{ dateLabel(row.created_at, libraryTimezone) }}</template>
                 <template #actions="{ row }"><button v-if="row.role === 'user'" type="button" class="record-link" :class="{ 'text-danger': row.is_active }" :aria-label="(row.is_active ? 'Deactivate ' : 'Activate ') + row.name" @click="toggle(row)">{{ row.is_active ? 'Deactivate' : 'Activate' }}</button><span v-else class="text-muted">—</span></template>
                 <template #empty><EmptyState icon="users" title="No matching users" description="Try another search or clear the selected filters." /></template>
             </DataTable>

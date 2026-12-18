@@ -34,7 +34,7 @@ class AccountController extends Controller
     public function register(AccountRequest $request): RedirectResponse
     {
         try {
-            $user = User::create($request->validated());
+            $user = User::create($request->safe()->except(['password_confirmation']));
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['email' => 'This email is already in use.']);
         }
@@ -77,7 +77,7 @@ class AccountController extends Controller
     public function reset(AccountRequest $request): RedirectResponse
     {
         $status = Password::reset(
-            $request->safe()->only(['email', 'password', 'token']) + ['password_confirmation' => $request->input('password_confirmation')],
+            $request->safe()->only(['email', 'password', 'password_confirmation', 'token']),
             function (User $user, string $password) {
                 $this->replacePassword($user, $password);
                 $user->clearDatabaseSessions();

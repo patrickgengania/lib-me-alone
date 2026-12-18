@@ -5,6 +5,7 @@ import AppShell from '../Components/AppShell.vue';
 import FormErrors from '../Components/FormErrors.vue';
 import FormField from '../Components/FormField.vue';
 import Icon from '../Components/Icon.vue';
+import PasswordFields from '../Components/PasswordFields.vue';
 import SubmitButton from '../Components/SubmitButton.vue';
 import { studyViewTransition } from '../studyMotion';
 
@@ -27,7 +28,9 @@ function submit() {
     form.transform((data) => Object.fromEntries(fields[props.mode].map((key) => [key, data[key]])))
         .post(view.value.url, {
             viewTransition: ['login', 'register'].includes(props.mode) ? studyViewTransition('enter') : false,
-            onError: () => form.reset('password', 'password_confirmation'),
+            onError: () => {
+                if (props.mode === 'login') form.reset('password');
+            },
         });
 }
 </script>
@@ -42,8 +45,11 @@ function submit() {
                 <div class="space-y-4">
                     <FormField v-if="mode === 'register'" id="name" v-model="form.name" label="Full name" autocomplete="name" maxlength="120" :error="form.errors.name" required />
                     <FormField id="email" v-model="form.email" type="email" label="Email address" :autocomplete="mode === 'login' ? 'username' : 'email'" maxlength="254" :error="form.errors.email" required />
-                    <FormField v-if="mode !== 'forgot'" id="password" v-model="form.password" type="password" :label="mode === 'reset' ? 'New password' : 'Password'" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" :hint="mode === 'register' || mode === 'reset' ? 'Use at least 8 characters.' : undefined" maxlength="72" :error="form.errors.password" required />
-                    <FormField v-if="mode === 'register' || mode === 'reset'" id="password_confirmation" v-model="form.password_confirmation" type="password" label="Confirm password" autocomplete="new-password" maxlength="72" :error="form.errors.password_confirmation" required />
+                    <FormField v-if="mode === 'login'" id="password" v-model="form.password" type="password" label="Password"
+                        autocomplete="current-password" maxlength="72" :error="form.errors.password" required />
+                    <PasswordFields v-else-if="mode === 'register' || mode === 'reset'" v-model:password="form.password"
+                        v-model:confirmation="form.password_confirmation" :label="mode === 'reset' ? 'New password' : 'Password'" :errors="form.errors"
+                        @update:password="form.clearErrors('password', 'password_confirmation')" @update:confirmation="form.clearErrors('password_confirmation')" />
                 </div>
                 <div v-if="mode === 'login'" class="mt-2 flex flex-wrap items-center justify-between gap-x-2 text-sm">
                     <label class="flex min-h-11 cursor-pointer items-center gap-2"><input v-model="form.remember" type="checkbox" class="size-4 accent-brass"> Remember me</label>

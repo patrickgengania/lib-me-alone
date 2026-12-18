@@ -32,7 +32,7 @@ class AccountTest extends TestCase
 
         $this->post('/register', [
             'name' => 'Mina Shaw', 'email' => 'MINA@example.test', 'role' => 'admin',
-            'password' => 'ReaderPass123!', 'password_confirmation' => 'ReaderPass123!',
+            'password' => 'Abc1234!', 'password_confirmation' => 'Abc1234!',
         ])->assertRedirect('/profile')->assertSessionHas('study_motion', 'enter');
 
         $user = User::where('email', 'mina@example.test')->firstOrFail();
@@ -40,9 +40,24 @@ class AccountTest extends TestCase
         $this->assertNull($user->email_verified_at);
         Mail::assertNothingSent();
         $this->assertSame('user', $user->role);
-        $this->assertTrue(Hash::check('ReaderPass123!', $user->password));
+        $this->assertTrue(Hash::check('Abc1234!', $user->password));
         $this->get('/profile')->assertInertia(fn (Assert $page) => $page
             ->where('libraryCard.number', 'LBMA0001'));
+    }
+
+    public function test_registration_rejects_each_missing_password_requirement_and_a_mismatch(): void
+    {
+        $this->partialMock(MailDomain::class)->shouldReceive('canReceiveMail')->with('example.test')->andReturn(true);
+        $details = ['name' => 'New Reader', 'email' => 'reader@example.test'];
+
+        foreach (['Ab12!', 'reader12!', 'READER12!', 'Reader1!', 'Reader12?'] as $password) {
+            $this->post('/register', $details + ['password' => $password, 'password_confirmation' => $password])
+                ->assertSessionHasErrors('password');
+        }
+
+        $this->post('/register', $details + ['password' => 'Reader12!', 'password_confirmation' => 'Reader13!'])
+            ->assertSessionHasErrors(['password_confirmation' => 'Passwords must match.']);
+        $this->assertDatabaseEmpty('users');
     }
 
     public function test_incomplete_members_must_save_the_required_details_before_browsing(): void
@@ -175,6 +190,10 @@ class AccountTest extends TestCase
             'email' => $user->email, 'token' => $token,
             'password' => 'NewReaderPass123!', 'password_confirmation' => 'NewReaderPass123!',
         ];
+        $this->post('/reset-password', ['password' => 'ReaderPass1!', 'password_confirmation' => 'ReaderPass1!'] + $details)
+            ->assertSessionHasErrors('password');
+        $this->post('/reset-password', ['password_confirmation' => ''] + $details)
+            ->assertSessionHasErrors('password_confirmation');
         $this->post('/reset-password', $details)->assertRedirect('/login');
         $this->assertTrue(Hash::check($details['password'], $user->fresh()->password));
         $this->from('/reset-password/example')->post('/reset-password', $details)->assertSessionHasErrors('email');
@@ -245,6 +264,11 @@ class AccountTest extends TestCase
 
         $details = ['password' => 'AnotherPass123!', 'password_confirmation' => 'AnotherPass123!'];
         $this->patch('/user/profile/password', ['current_password' => 'incorrect'] + $details)->assertSessionHasErrors('current_password');
+        $this->patch('/user/profile/password', ['current_password' => 'password', 'password' => 'AnotherPass1!', 'password_confirmation' => 'AnotherPass1!'])
+            ->assertSessionHasErrors('password');
+        $this->patch('/user/profile/password', ['current_password' => 'password', 'password_confirmation' => 'AnotherPass124!'] + $details)
+            ->assertSessionHasErrors('password_confirmation');
+        $this->assertTrue(Hash::check('password', $user->fresh()->password));
         $this->patch('/user/profile/password', ['current_password' => 'password'] + $details)->assertSessionHas('success');
         $this->assertTrue(Hash::check($details['password'], $user->fresh()->password));
     }

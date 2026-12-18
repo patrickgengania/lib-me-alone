@@ -230,7 +230,7 @@ class Circulation
         $balance = $this->fines->balance($member, $rate);
         $fineLimit = FineLedger::cents($settings['max_outstanding_fine']);
         CheckoutBlocked::unless($balance <= $fineLimit, CheckoutBlocked::FINES,
-            sprintf('This member owes $%.2f. The checkout limit is $%.2f.', $balance / 100, $fineLimit / 100));
+            sprintf('This member owes ₱%s. The checkout limit is ₱%s.', number_format($balance / 100, 2), number_format($fineLimit / 100, 2)));
         $this->holds->allocate($book);
         $hold = $book->holds()->where('user_id', $member->id)->whereNotNull('book_copy_id')->first();
         $copy = $hold ? $hold->copy : $book->copies()->lendable()->when($copyId, fn ($query) => $query->whereKey($copyId))->orderBy('id')->first();

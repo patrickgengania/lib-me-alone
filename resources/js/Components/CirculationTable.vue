@@ -63,7 +63,7 @@ function open(record, kind) {
                 </template>
                 <template #member="{ row }"><Link :href="'/admin/users/' + row.user.id" class="record-link">{{ row.user.name }}</Link><p class="text-xs text-muted">#{{ row.user.id }} · {{ row.user.email }}</p></template>
                 <template #requested="{ row }">
-                    {{ returnQueue ? timestampLabel(row.return_requested_at, libraryTimezone) : (row.requested_at ? timestampLabel(row.requested_at) : dateLabel(row.request_date)) }}
+                    {{ returnQueue ? timestampLabel(row.return_requested_at, libraryTimezone) : (row.requested_at ? timestampLabel(row.requested_at, libraryTimezone) : dateLabel(row.request_date)) }}
                 </template>
                 <template #borrowed="{ row }">{{ dateLabel(row.borrowed_date) }}</template>
                 <template #originalDue="{ row }">{{ dateLabel(row.original_due_date ?? (row.renewals === 0 ? row.due_date : null)) }}</template>
