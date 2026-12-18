@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\LibraryRequest;
 use App\Models\Book;
+use App\Models\BookHold;
 use App\Models\Borrowing;
 use App\Services\Circulation;
 use App\Services\HoldQueue;
@@ -19,6 +20,15 @@ use Inertia\Response;
 
 class MemberLibraryController extends Controller
 {
+    public function reservations(Request $request): Response
+    {
+        return Inertia::render('Reservations', [
+            'reservations' => BookHold::with('book:id,title,author')->where('user_id', $request->user()->id)
+                ->orderByRaw('CASE WHEN book_copy_id IS NULL THEN 1 ELSE 0 END')->orderBy('id')
+                ->paginate(15)->through(fn (BookHold $hold) => $hold->reservationDetails()),
+        ]);
+    }
+
     public function hold(Request $request, Book $book, HoldQueue $holds): RedirectResponse
     {
         DB::transaction(function () use ($request, $book, $holds) {
@@ -30,12 +40,12 @@ class MemberLibraryController extends Controller
                 return;
             }
             if ($book->available_quantity > 0 || $book->borrowings()->where('user_id', $member)->where('status', 'borrowed')->exists()) {
-                throw ValidationException::withMessages(['action' => 'Join the waitlist when the title is unavailable and you have no active loan for it.']);
+                throw ValidationException::withMessages(['action' => 'You can reserve this title when it is unavailable and you do not have it on loan.']);
             }
             $book->holds()->create(['user_id' => $member]);
         }, 3);
 
-        return back()->with('success', 'You joined the waitlist.');
+        return back()->with('success', 'Reservation saved. We’ll notify you when a copy is ready for pickup.');
     }
 
     public function cancelHold(Request $request, Book $book, HoldQueue $holds): RedirectResponse
@@ -49,7 +59,7 @@ class MemberLibraryController extends Controller
             }
         }, 3);
 
-        return back()->with('success', 'Hold cancelled.');
+        return back()->with('success', 'Reservation cancelled.');
     }
 
     public function renew(Request $request, Borrowing $borrowing, Circulation $circulation): RedirectResponse

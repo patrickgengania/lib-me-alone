@@ -20,6 +20,7 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'auth' => ['user' => fn () => $request->user()?->only('id', 'name', 'email', 'role', 'avatar_url')],
             'googleSignIn' => fn () => GoogleIdentity::configured(),
+            'libraryTimezone' => config('library.timezone'),
             'unreadNotifications' => fn () => $request->user()
                 ? DB::table('library_notifications')->where('user_id', $request->user()->id)->whereNull('read_at')->count()
                 : 0,
@@ -27,6 +28,7 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
                 'studyMotion' => fn () => $request->session()->get('study_motion'),
+                'checkoutResolution' => fn () => $request->session()->get('checkoutResolution'),
             ],
         ];
     }

@@ -7,6 +7,7 @@ use App\Models\Book;
 use App\Models\BookCopy;
 use App\Models\Borrowing;
 use App\Models\LibrarySetting;
+use App\Models\ReadingEntry;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -92,22 +93,43 @@ class Circulation
         }, 3);
     }
 
-    public function desk(User $member, Book $book, string $action, ?int $copyId): void
+    public function desk(User $member, Book $book, string $action, ?int $copyId, ?array $expected = null, bool $preview = false): array
     {
-        DB::transaction(function () use ($member, $book, $action, $copyId) {
+        return DB::transaction(function () use ($member, $book, $action, $copyId, $expected, $preview): array {
             $book = Book::withTrashed()->lockForUpdate()->findOrFail($book->id);
             $member = User::query()->lockForUpdate()->findOrFail($member->id);
             $open = $book->borrowings()->where('user_id', $member->id)->whereIn('status', Borrowing::OPEN)->lockForUpdate()->get();
             $loan = $open->firstWhere('status', 'borrowed');
             if ($action === 'in') {
                 $this->ensure($loan && (! $copyId || $loan->book_copy_id === $copyId), 'No matching active loan was found.');
-                $this->checkIn($book, $loan);
+                $copy = $loan->copy;
+                if ($preview) {
+                    $this->ensure($copy !== null, 'This loan has no assigned copy. Open Borrowing requests to review it.');
+                }
+                $details = $this->deskDetails($member, $book, $copy, $loan->due_date?->toDateString(), $loan->id);
+                $this->verifyDeskPreview($details, $expected);
+                if (! $preview) {
+                    $this->checkIn($book, $loan);
+                }
 
-                return;
+                return $details;
             }
 
-            $this->ensure(! $loan, 'This member already has an active loan for the title.');
-            $this->checkOut($book, $member, $open->firstWhere('status', 'pending') ?? $this->newRequest($member, $book), $copyId);
+            CheckoutBlocked::unless(! $loan, CheckoutBlocked::LOANS, 'This member already has an active loan for the title.');
+            $pending = $open->firstWhere('status', 'pending');
+            if ($preview) {
+                // Resolve expired and queued holds exactly as checkout would, then discard those changes.
+                DB::beginTransaction();
+                try {
+                    return $this->checkOut($book, $member, $pending, $copyId, preview: true);
+                } finally {
+                    DB::rollBack();
+                }
+            }
+
+            $copyId ??= isset($expected['copy_id']) ? (int) $expected['copy_id'] : null;
+
+            return $this->checkOut($book, $member, $pending, $copyId, $expected);
         }, 3);
     }
 
@@ -194,33 +216,97 @@ class Circulation
         ]);
     }
 
-    private function checkOut(Book $book, User $member, Borrowing $loan, ?int $copyId = null): void
+    private function checkOut(Book $book, User $member, ?Borrowing $loan, ?int $copyId = null, ?array $expected = null, bool $preview = false): array
     {
-        $this->ensure($member->is_active, 'This member account is inactive.');
-        $this->ensure(! $book->trashed() && $book->status === 'active', 'This title is unavailable.');
+        CheckoutBlocked::unless($member->is_active, CheckoutBlocked::ACCOUNT, 'This member’s account is inactive.');
+        CheckoutBlocked::unless(! $book->trashed() && $book->status === 'active', CheckoutBlocked::TITLE,
+            $book->trashed() ? 'This title has been removed from the catalog.' : 'This title is inactive.');
         $settings = LibrarySetting::values();
         $rate = FineLedger::cents($settings['daily_fine_rate']);
         $limit = (int) $settings['max_active_loans'];
-        $this->ensure($member->borrowings()->where('status', 'borrowed')->count() < $limit,
+        CheckoutBlocked::unless($member->borrowings()->where('status', 'borrowed')->count() < $limit, CheckoutBlocked::LOANS,
             "This member has reached the limit of {$limit} active loans.");
-        $this->ensure($this->fines->balance($member, $rate) <= FineLedger::cents($settings['max_outstanding_fine']),
-            'This member’s outstanding fines exceed the checkout limit.');
+        $balance = $this->fines->balance($member, $rate);
+        $fineLimit = FineLedger::cents($settings['max_outstanding_fine']);
+        CheckoutBlocked::unless($balance <= $fineLimit, CheckoutBlocked::FINES,
+            sprintf('This member owes $%.2f. The checkout limit is $%.2f.', $balance / 100, $fineLimit / 100));
         $this->holds->allocate($book);
         $hold = $book->holds()->where('user_id', $member->id)->whereNotNull('book_copy_id')->first();
         $copy = $hold ? $hold->copy : $book->copies()->lendable()->when($copyId, fn ($query) => $query->whereKey($copyId))->orderBy('id')->first();
-        $this->ensure($copy && (! $copyId || $copy->id === $copyId), 'No matching copy is available for this member.');
-        $copy->update(['status' => BookCopy::LOANED]);
-        $hold?->delete();
+        if (! $copy || ($copyId && $copy->id !== $copyId)) {
+            throw $this->copyCheckoutBlocker($book, $copyId, $hold?->copy);
+        }
         $date = self::date();
         $dueDate = $date->copy()->addDays((int) $settings['loan_days']);
+        $details = $this->deskDetails($member, $book, $copy, $dueDate->toDateString());
+        $this->verifyDeskPreview($details, $expected);
+        if ($preview) {
+            return $details;
+        }
+
+        $loan ??= $this->newRequest($member, $book);
+        $copy->update(['status' => BookCopy::LOANED]);
+        $hold?->delete();
         $loan->update([
             'status' => 'borrowed', 'approved_date' => $date, 'borrowed_date' => $date, 'book_copy_id' => $copy->id,
             'due_date' => $dueDate, 'original_due_date' => $dueDate,
             'daily_fine_cents' => $rate,
         ]);
+        $this->updateReadingStatus($loan, 'reading');
         $book->syncAvailability();
         ActivityLog::create(['actor_id' => auth()->id(), 'description' => "Approved loan for {$book->title}"]);
         LibraryNotifications::send($member->id, "approve:{$loan->id}", "Your loan for {$book->title} was approved.", '/user/borrowings');
+
+        return $details;
+    }
+
+    private function copyCheckoutBlocker(Book $book, ?int $copyId, ?BookCopy $pickupCopy): CheckoutBlocked
+    {
+        $requestedCopy = $copyId ? $book->copies()->find($copyId) : null;
+        if ($requestedCopy?->status === BookCopy::HELD) {
+            return CheckoutBlocked::because(CheckoutBlocked::HOLDS, 'This copy is reserved for another member.');
+        }
+        if ($pickupCopy) {
+            return CheckoutBlocked::because(CheckoutBlocked::HOLDS, "This member has a different copy reserved for pickup. Scan {$pickupCopy->barcode}.");
+        }
+        if (! $copyId && $book->holds()->whereNotNull('book_copy_id')->exists()) {
+            return CheckoutBlocked::because(CheckoutBlocked::HOLDS, 'No copy is available for checkout. This title has copies reserved for other members.');
+        }
+
+        $message = match ($requestedCopy?->status) {
+            BookCopy::LOANED => 'This copy is already on loan.',
+            BookCopy::MISSING => 'This copy is marked missing.',
+            BookCopy::LOST => 'This copy is marked lost.',
+            BookCopy::RETIRED => 'This copy has been retired.',
+            BookCopy::AVAILABLE => match ($requestedCopy->condition) {
+                'Repair' => 'This copy is in repair.',
+                'Damaged' => 'This copy is marked damaged.',
+                default => 'This copy is currently unavailable.',
+            },
+            default => $copyId ? 'This copy is no longer available.' : 'No physical copies are currently available for checkout.',
+        };
+
+        return CheckoutBlocked::because(CheckoutBlocked::COPIES, $message);
+    }
+
+    /** @return array{member_name: string, member_id: int, book_title: string, copy_id: int|null, barcode: string|null, due_date: string|null, loan_id: int|null} */
+    private function deskDetails(User $member, Book $book, ?BookCopy $copy, ?string $dueDate, ?int $loanId = null): array
+    {
+        return [
+            'member_name' => $member->name, 'member_id' => $member->id, 'book_title' => $book->title,
+            'copy_id' => $copy?->id, 'barcode' => $copy?->barcode, 'due_date' => $dueDate, 'loan_id' => $loanId,
+        ];
+    }
+
+    private function verifyDeskPreview(array $details, ?array $expected): void
+    {
+        if ($expected !== null) {
+            $this->ensure($details['copy_id'] === (int) $expected['copy_id']
+                && $details['barcode'] === $expected['barcode']
+                && $details['due_date'] === ($expected['due_date'] ?? null)
+                && $details['loan_id'] === (isset($expected['loan_id']) ? (int) $expected['loan_id'] : null),
+                'The transaction has changed. Preview it again before confirming.');
+        }
     }
 
     private function checkIn(Book $book, Borrowing $loan): void
@@ -230,10 +316,20 @@ class Circulation
         $loan->returned_date = $receivedAt->copy()->setTimezone(config('library.timezone'))->toDateString();
         $fine = $this->fines->chargedCents($loan, FineLedger::cents(LibrarySetting::values()['daily_fine_rate'])) / 100;
         $loan->update(['status' => 'returned', 'returned_at' => $receivedAt, 'fine_amount' => $fine]);
+        $this->updateReadingStatus($loan, 'finished');
         $loan->copy()->update(['status' => BookCopy::AVAILABLE]);
         $this->holds->allocate($book);
         ActivityLog::create(['actor_id' => auth()->id(), 'description' => "Checked in {$book->title}"]);
         LibraryNotifications::staff("return:{$loan->id}", "{$book->title} was checked in.", '/admin/borrowing-history');
+    }
+
+    private function updateReadingStatus(Borrowing $loan, string $status): void
+    {
+        ReadingEntry::upsert([[
+            'user_id' => $loan->user_id,
+            'book_id' => $loan->book_id,
+            'status' => $status,
+        ]], ['user_id', 'book_id'], ['status', 'updated_at']);
     }
 
     private function ensure(bool $condition, string $message): void

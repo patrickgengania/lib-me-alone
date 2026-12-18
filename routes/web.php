@@ -38,8 +38,8 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [AccountController::class, 'dashboard'])->name('dashboard');
     Route::post('/logout', [AccountController::class, 'logout'])->name('logout');
+    Route::get('/reading-room', [StudyController::class, 'room'])->middleware('library.role:user')->name('reading-room');
     Route::middleware('library.role')->group(function () {
-        Route::get('/reading-room', [StudyController::class, 'room'])->name('reading-room');
         Route::get('/profile', [AccountController::class, 'profile'])->name('profile');
         Route::patch('/profile', [AccountController::class, 'update'])->middleware('throttle:15,1,profile-update')->name('profile.update');
         Route::patch('/profile/password', [AccountController::class, 'changePassword'])->middleware('throttle:10,1,profile-password')->name('profile.password');
@@ -74,6 +74,7 @@ Route::middleware('auth')->group(function () {
         });
         Route::get('/users/{user}', [LibraryOperationsController::class, 'member'])->name('users.show');
         Route::post('/desk', [LibraryOperationsController::class, 'desk'])->name('desk');
+        Route::get('/desk/preview', [LibraryOperationsController::class, 'previewDesk'])->name('desk.preview');
         Route::patch('/borrowings/{borrowing}/waive', [LibraryOperationsController::class, 'waive'])->name('borrowings.waive');
         Route::post('/borrowings/{borrowing}/payments', [FineController::class, 'store'])->name('borrowings.payments.store');
         Route::patch('/books/{book}/reading', [StudyController::class, 'saveReading'])->name('books.reading');
@@ -95,6 +96,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'member'])->name('dashboard');
         Route::get('/books', [CatalogController::class, 'browse'])->name('books.index');
         Route::get('/books/{book}', [CatalogController::class, 'details'])->name('books.show');
+        Route::get('/reservations', [MemberLibraryController::class, 'reservations'])->name('reservations.index');
         Route::post('/books/{book}/hold', [MemberLibraryController::class, 'hold'])->name('books.hold');
         Route::delete('/books/{book}/hold', [MemberLibraryController::class, 'cancelHold'])->name('books.hold.cancel');
         Route::patch('/books/{book}/saved', [MemberLibraryController::class, 'saveBook'])->name('books.saved');

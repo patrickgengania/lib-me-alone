@@ -19,16 +19,18 @@ const title = computed(() => props.history ? 'Borrowing history' : (props.admin 
             <template #actions>
                 <a v-if="admin && history" href="/admin/exports/borrowing-history" class="button button-secondary">Export borrowing history CSV</a>
                 <a v-if="admin && !history" href="/admin/exports/overdue" class="button button-secondary">Export overdue CSV</a>
+                <Link v-if="!admin" href="/user/reservations" class="button button-secondary">My Reservations</Link>
                 <Link :href="base + (history ? '/borrowings' : '/borrowing-history')" class="button button-secondary">{{ history ? 'View current records' : 'View history' }}</Link>
             </template>
         </PageTitle>
 
         <section v-if="holds?.length" class="panel mb-5 p-4">
-            <h2 class="section-title">Your holds</h2>
+            <h2 class="section-title">Your reservations</h2>
             <ul class="mt-2 divide-y divide-line">
                 <li v-for="hold in holds" :key="hold.id" class="flex flex-wrap items-center gap-3 py-2">
                     <Link :href="'/user/books/' + hold.book.id" class="record-link">{{ hold.book.title }}</Link>
-                    <span v-if="hold.pickup_deadline" class="text-success">Ready for pickup by {{ timestampLabel(hold.pickup_deadline) }}</span>
+                    <span v-if="hold.status === 'ready'" class="text-success">Ready for pickup by {{ timestampLabel(hold.pickup_deadline, libraryTimezone) }}</span>
+                    <span v-else-if="hold.status === 'expired'" class="text-muted">Pickup window expired</span>
                     <span v-else class="text-muted">Waitlist position {{ hold.position }}</span>
                 </li>
             </ul>

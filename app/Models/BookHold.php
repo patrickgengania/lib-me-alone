@@ -18,11 +18,17 @@ class BookHold extends Model
     public function pickupDetails(): array
     {
         return [
+            'status' => $this->pickup_deadline?->lessThanOrEqualTo(now()) ? 'expired' : ($this->book_copy_id ? 'ready' : 'waiting'),
             'pickup_deadline' => $this->pickup_deadline?->toIso8601String(),
             'position' => $this->book_copy_id ? null : 1 + static::where('book_id', $this->book_id)
                 ->whereNull('book_copy_id')->where('id', '<', $this->id)
                 ->whereIn('user_id', DB::table('users')->where('is_active', true)->select('id'))->count(),
         ];
+    }
+
+    public function reservationDetails(): array
+    {
+        return ['id' => $this->id, 'book' => $this->book, ...$this->pickupDetails()];
     }
 
     public function book(): BelongsTo

@@ -8,12 +8,12 @@ import CopyEditor from '../Components/CopyEditor.vue';
 import FilterBar from '../Components/FilterBar.vue';
 import Pagination from '../Components/Pagination.vue';
 import ReadingListActions from '../Components/ReadingListActions.vue';
-import { timestampLabel } from '../format';
+import { cancelReservationAction, timestampLabel } from '../format';
 import Icon from '../Components/Icon.vue';
 import PageTitle from '../Components/PageTitle.vue';
 import StatusBadge from '../Components/StatusBadge.vue';
 
-const props = defineProps({ book: { type: Object, required: true }, admin: Boolean, openLoan: Boolean, copies: Object, copyFilters: Object, copyDispositions: Object, staffHolds: Object, hold: Object, saved: Object });
+const props = defineProps({ book: { type: Object, required: true }, admin: Boolean, openLoan: Boolean, onLoan: Boolean, copies: Object, copyFilters: Object, copyDispositions: Object, staffHolds: Object, hold: Object, saved: Object });
 const action = ref(null);
 const processing = ref(false);
 const base = computed(() => props.admin ? '/admin/books' : '/user/books');
@@ -36,9 +36,9 @@ function toggleSave(list) {
     });
 }
 
-function toggleHold() {
-    router.visit(bookPath.value + '/hold', {
-        method: props.hold ? 'delete' : 'post', preserveScroll: true,
+function reserve() {
+    router.post(bookPath.value + '/hold', {}, {
+        preserveScroll: true,
         onStart: () => processing.value = true, onFinish: () => processing.value = false,
     });
 }
@@ -72,16 +72,18 @@ function remove() {
                 <div class="grid min-h-61 w-full place-items-center rounded-lg bg-workspace p-4"><BookCover :book="book" class="w-36" /></div>
                 <div class="mt-4 flex flex-wrap justify-center gap-2">
                     <StatusBadge v-if="admin" :status="book.status" />
-                    <StatusBadge :status="available ? 'available' : 'unavailable'" />
+                    <StatusBadge v-if="hold?.status !== 'ready'" :status="available ? 'available' : 'unavailable'" />
                 </div>
                 <p class="mt-2 text-sm text-muted">{{ book.available_quantity }} {{ book.available_quantity === 1 ? 'copy' : 'copies' }} available</p>
                 <template v-if="!admin">
-                    <button v-if="(available || hold?.pickup_deadline) && !openLoan" type="button" class="button button-primary mt-4 w-full" @click="borrow"><Icon name="bookmark" :size="17" />Request to borrow</button>
+                    <button v-if="(available || hold?.status === 'ready') && !openLoan" type="button" class="button button-primary mt-4 w-full" @click="borrow"><Icon name="bookmark" :size="17" />Request to borrow</button>
                     <Link v-else-if="openLoan" href="/user/borrowings" class="button button-secondary mt-4 w-full">View your request or loan</Link>
-                    <p v-if="hold?.pickup_deadline" class="mt-3 text-sm text-success">Pick up by {{ timestampLabel(hold.pickup_deadline) }}</p>
-                    <p v-else-if="hold" class="mt-3 text-sm text-muted">Waitlist position {{ hold.position }}</p>
-                    <button v-if="hold || !available" type="button" class="button button-secondary mt-3 w-full" :disabled="processing" @click="toggleHold">{{ hold ? 'Cancel hold' : 'Join waitlist' }}</button>
-                    <button v-if="!available || Number(saved?.availability_alert)" type="button" class="record-link mt-2" :aria-pressed="Boolean(Number(saved?.availability_alert))" :disabled="processing" @click="toggleSave('availability_alert')">{{ Number(saved?.availability_alert) ? 'Turn off availability alert' : 'Notify me when available' }}</button>
+                    <p v-if="hold?.status === 'ready'" class="mt-3 text-sm text-success">Ready for pickup by {{ timestampLabel(hold.pickup_deadline) }}</p>
+                    <p v-else-if="hold?.status === 'expired'" class="mt-3 text-sm text-muted">Pickup window expired</p>
+                    <p v-else-if="hold" class="mt-3 text-sm text-muted">Waitlist position {{ hold.position }}. We’ll notify you when your copy is ready.</p>
+                    <button v-if="hold" type="button" class="button button-secondary mt-3 w-full" @click="action = cancelReservationAction(book)">Cancel reservation</button>
+                    <button v-else-if="!available && !onLoan" type="button" class="button button-primary mt-3 w-full" :disabled="processing" @click="reserve">Reserve book</button>
+                    <button v-if="(!available && !hold) || Number(saved?.availability_alert)" type="button" class="record-link mt-2" :aria-pressed="Boolean(Number(saved?.availability_alert))" :disabled="processing" @click="toggleSave('availability_alert')">{{ Number(saved?.availability_alert) ? 'Turn off availability alert' : 'Notify me when available' }}</button>
                 </template>
                 <ReadingListActions class="mt-3 justify-center" :url="bookPath + '/saved'"
                     :favorite="Boolean(Number(saved?.favorite))" :reading-list="Boolean(Number(saved?.reading_list))" />
@@ -96,14 +98,14 @@ function remove() {
                 </dl>
             </section>
         </div>
-        <section v-if="admin && copies" class="panel mt-5 p-5">
+        <section v-if="admin && copies" id="physical-copies" class="panel mt-5 p-5">
             <h2 class="section-title mb-3">Physical copies</h2>
             <FilterBar v-if="copies.total || copyFilters?.q" :url="bookPath" :filters="copyFilters" :fields="[]" placeholder="Barcode or shelf location" />
             <p v-if="!copies.data.length" class="py-3 text-sm text-muted">{{ copyFilters?.q ? 'No copies match this search.' : 'This title has no physical copies.' }}</p>
             <CopyEditor v-for="copy in copies.data" :key="copy.id" :copy="copy" :book-path="bookPath" :statuses="copyDispositions[copy.status] || []" />
             <Pagination :page="copies" />
         </section>
-        <section v-if="admin && staffHolds?.total" class="panel mt-5 p-5">
+        <section v-if="admin && staffHolds?.total" id="book-holds" class="panel mt-5 p-5">
             <h2 class="section-title mb-3">Holds and pickup queue</h2>
             <ul class="divide-y divide-line">
                 <li v-for="entry in staffHolds.data" :key="entry.id" class="flex flex-wrap items-center gap-2 py-2">

@@ -34,5 +34,16 @@ export function returnRequestAction(record, today) {
     };
 }
 
+export function cancelReservationAction(book) {
+    return {
+        title: 'Cancel this reservation?',
+        description: `Cancel your reservation for “${book.title}”? You’ll lose your place in line or release your pickup copy.`,
+        label: 'Cancel reservation',
+        url: `/user/books/${book.id}/hold`,
+        method: 'delete',
+        danger: true,
+    };
+}
+
 export const sortByDate = [['newest', 'Newest first'], ['oldest', 'Oldest first']];
 export const accountStatuses = [['', 'All statuses'], ['active', 'Active'], ['inactive', 'Inactive']];

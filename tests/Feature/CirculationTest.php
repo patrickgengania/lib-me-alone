@@ -64,6 +64,39 @@ class CirculationTest extends TestCase
             ->where('records.data.0.book.title', $book->title));
     }
 
+    public function test_approved_loans_move_between_the_members_reading_shelves_on_confirmed_check_in(): void
+    {
+        [$member, $other] = User::factory()->count(2)->create()->all();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $book = Book::factory()->create(['quantity' => 1, 'available_quantity' => 1]);
+        $this->actingAs($other)->patch("/user/books/{$book->id}/reading", ['status' => 'wishlist'])->assertSessionHas('success');
+        $this->actingAs($member)->patch("/user/books/{$book->id}/reading", [
+            'status' => 'wishlist', 'rating' => 4, 'review' => 'My notes.',
+            'started_on' => '2026-11-03', 'finished_on' => '2026-11-05',
+        ])->assertSessionHas('success');
+        $this->post("/user/books/{$book->id}/borrow")->assertRedirect('/user/borrowings');
+        $loan = Borrowing::sole();
+        $this->get('/reading-room')->assertInertia(fn (Assert $page) => $page->has('books.data', 0));
+
+        $this->actingAs($admin)->patch("/admin/borrowings/{$loan->id}/approve")->assertSessionHas('success');
+        $this->actingAs($member)->get('/reading-room')->assertInertia(fn (Assert $page) => $page
+            ->has('books.data', 1)->where('books.data.0.id', $book->id)
+            ->where('books.data.0.reading_entries.0.status', 'reading'));
+        $this->patch("/user/borrowings/{$loan->id}/request-return")->assertSessionHas('success');
+        $this->get('/reading-room?shelf=finished')->assertInertia(fn (Assert $page) => $page->has('books.data', 0));
+
+        $this->actingAs($admin)->patch("/admin/borrowings/{$loan->id}/return")->assertSessionHas('success');
+        $this->actingAs($member)->get('/reading-room')->assertInertia(fn (Assert $page) => $page->has('books.data', 0));
+        $this->get('/reading-room?shelf=finished')->assertInertia(fn (Assert $page) => $page
+            ->has('books.data', 1)->where('books.data.0.id', $book->id)
+            ->where('books.data.0.reading_entries.0.status', 'finished')
+            ->where('books.data.0.reading_entries.0.review', 'My notes.')
+            ->where('books.data.0.reading_entries.0.rating', 4)
+            ->where('books.data.0.reading_entries.0.started_on', '2026-11-03')
+            ->where('books.data.0.reading_entries.0.finished_on', '2026-11-05'));
+        $this->assertDatabaseHas('reading_entries', ['user_id' => $other->id, 'book_id' => $book->id, 'status' => 'wishlist']);
+    }
+
     public function test_member_cannot_borrow_unavailable_or_inactive_books(): void
     {
         $this->actingAs(User::factory()->create());
@@ -169,10 +202,12 @@ class CirculationTest extends TestCase
         $book = Book::factory()->create(['quantity' => 1, 'available_quantity' => 1]);
         $desk = ['member_id' => $member->id, 'code' => $book->isbn];
         $this->actingAs($admin)->post('/admin/desk', $desk + ['direction' => 'out'])->assertSessionHas('success');
+        $this->assertDatabaseHas('reading_entries', ['user_id' => $member->id, 'book_id' => $book->id, 'status' => 'reading']);
         $loan = Borrowing::sole();
         $this->actingAs($member)->patch("/user/borrowings/{$loan->id}/renew")->assertSessionHas('success');
         $this->travelTo(Carbon::parse('2027-01-02 16:00:00', 'UTC'));
         $this->actingAs($admin)->post('/admin/desk', $desk + ['direction' => 'in'])->assertSessionHas('success');
+        $this->assertDatabaseHas('reading_entries', ['user_id' => $member->id, 'book_id' => $book->id, 'status' => 'finished']);
 
         $this->actingAs($member)->get('/user/borrowing-history')->assertInertia(fn (Assert $page) => $page
             ->where('records.data.0.original_due_date', '2026-12-30')

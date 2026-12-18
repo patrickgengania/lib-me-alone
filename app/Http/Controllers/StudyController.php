@@ -28,10 +28,8 @@ class StudyController extends Controller
         ]);
         $reader = $request->user();
         $shelf = $filters['shelf'] ?? 'reading';
-        $isAdmin = $reader->role === 'admin';
-
         $books = Book::select('id', 'category_id', 'title', 'author', 'isbn', 'cover_image')
-            ->when(! $isAdmin, fn ($query) => $query->where('status', 'active'))
+            ->where('status', 'active')
             ->onReadingShelf($reader->id, $shelf)
             ->withReadingLists($reader->id)
             ->with([
@@ -57,7 +55,7 @@ class StudyController extends Controller
             'shelves' => self::SHELVES,
             'shelf' => $shelf,
             'readingStatuses' => ReadingEntry::STATUSES,
-            'catalogUrl' => $isAdmin ? '/admin/books' : '/user/books',
+            'catalogUrl' => route('user.books.index', absolute: false),
         ]);
     }
 

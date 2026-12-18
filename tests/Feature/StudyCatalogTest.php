@@ -99,8 +99,8 @@ class StudyCatalogTest extends TestCase
             ->assertSessionHas('success');
         $this->get('/admin/books?show=favorites')->assertInertia(fn (Assert $page) => $page
             ->has('books.data', 1)->where('books.data.0.id', $book->id)->where('books.data.0.is_favorite', true));
-        $this->get('/reading-room?shelf=favorites')->assertInertia(fn (Assert $page) => $page
-            ->where('catalogUrl', '/admin/books')->has('books.data', 1));
+        $this->get('/reading-room')->assertForbidden();
+        $this->get('/reading-room?shelf=favorites')->assertForbidden();
 
         $this->actingAs($member)->patch("/admin/books/{$book->id}/saved", ['list' => 'favorite', 'enabled' => true])
             ->assertForbidden();

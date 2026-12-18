@@ -21,5 +21,6 @@ watch(() => props.errors, async (errors) => {
                 <span v-else>{{ message }}</span>
             </li>
         </ul>
+        <slot />
     </div>
 </template>

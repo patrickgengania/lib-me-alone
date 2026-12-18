@@ -115,7 +115,7 @@ async function print(size) {
                     <template v-else-if="signedIn">
                         <button v-if="available && !loan" class="study-button" type="button" @click="$emit('borrow')">Request to borrow</button>
                         <Link v-else-if="loan" href="/user/borrowings" class="study-button">View request or loan</Link>
-                        <Link :href="base + '/' + book.id" class="study-button study-button-quiet">Book details</Link>
+                        <Link :href="base + '/' + book.id" class="study-button study-button-quiet">{{ available ? 'Book details' : 'Reservation options' }}</Link>
                     </template>
                 </div>
                 <ReadingListActions v-if="signedIn" class="mt-2" :url="base + '/' + book.id + '/saved'"

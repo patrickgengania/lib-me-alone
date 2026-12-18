@@ -135,7 +135,11 @@ class CopyAndFineOperationsTest extends TestCase
         $path = "/admin/borrowings/{$loan->id}/payments";
         $this->post($path, $data)->assertForbidden();
         $this->actingAs($admin)->post('/admin/desk', ['member_id' => $member->id, 'code' => $second->isbn, 'direction' => 'out'])
-            ->assertSessionHasErrors(['action' => 'This member’s outstanding fines exceed the checkout limit.']);
+            ->assertSessionHasErrors(['action' => 'This member owes $2.00. The checkout limit is $1.00.'])
+            ->assertSessionHas('checkoutResolution.url', "/admin/users/{$member->id}#member-loans");
+        $this->getJson('/admin/desk/preview?'.http_build_query(['member_id' => $member->id, 'code' => $second->isbn, 'direction' => 'out']))
+            ->assertUnprocessable()->assertJsonPath('errors.action.0', 'This member owes $2.00. The checkout limit is $1.00.')
+            ->assertJsonPath('resolution.url', "/admin/users/{$member->id}#member-loans");
 
         $this->post($path, ['amount' => '2.01'] + $data)->assertSessionHasErrors('amount');
         $this->post($path, $data)->assertSessionHas('success');

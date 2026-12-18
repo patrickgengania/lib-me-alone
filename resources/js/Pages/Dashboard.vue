@@ -12,7 +12,7 @@ import PageTitle from '../Components/PageTitle.vue';
 import StatusBadge from '../Components/StatusBadge.vue';
 import { dateLabel, loanStatus, returnRequestAction, timestampLabel } from '../format';
 
-const props = defineProps({ admin: Boolean, stats: Object, recent: Array, books: Array, categories: Array, today: String, activity: Array, oldestPending: String, oldestReturn: String, records: Object, filters: Object, librarySettings: Object, libraryTimezone: String });
+const props = defineProps({ admin: Boolean, stats: Object, recent: Array, books: Array, categories: Array, today: String, activity: Array, oldestPending: String, oldestReturn: String, records: Object, filters: Object, librarySettings: Object, libraryTimezone: String, readyPickups: Array });
 const page = usePage();
 const returnAction = ref(null);
 const name = computed(() => page.props.auth.user.name.trim().split(/\s+/)[0]);
@@ -35,6 +35,19 @@ const largestCategory = computed(() => Math.max(1, ...(props.categories || []).m
         <PageTitle :title="admin ? 'Library dashboard' : 'Welcome, ' + name" :description="admin ? 'Monitor circulation and manage your collection.' : 'Find your next book and keep track of your loans.'">
             <template #actions><span class="inline-flex min-h-11 items-center gap-2 text-sm text-muted"><Icon name="calendar" :size="17" />{{ dateLabel(today) }}</span></template>
         </PageTitle>
+
+        <section v-if="!admin && readyPickups?.length" class="panel mb-6 border-success/50" aria-labelledby="pickup-heading">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
+                <h2 id="pickup-heading" class="section-title flex items-center gap-2"><Icon name="bookmark" :size="19" class="text-success" />Ready for Pickup</h2>
+                <Link href="/user/reservations" class="record-link gap-2">My Reservations <Icon name="arrow" :size="16" /></Link>
+            </div>
+            <ul class="divide-y divide-line">
+                <li v-for="pickup in readyPickups" :key="pickup.id" class="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 sm:px-5">
+                    <Link :href="'/user/books/' + pickup.book.id" class="record-link pl-0 wrap-anywhere">{{ pickup.book.title }}</Link>
+                    <p class="text-sm text-success">Pick up by <time :datetime="pickup.pickup_deadline" class="font-semibold">{{ timestampLabel(pickup.pickup_deadline, libraryTimezone) }}</time></p>
+                </li>
+            </ul>
+        </section>
 
         <section v-if="!admin" class="panel mb-6 overflow-hidden bg-forest">
             <div class="flex flex-col items-start justify-center px-6 py-8 sm:px-8 lg:px-10 lg:py-10">

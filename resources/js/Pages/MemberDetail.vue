@@ -63,7 +63,7 @@ function recordPayment() {
             <p class="text-sm text-muted">Outstanding fine balance</p>
             <p class="text-2xl font-semibold tabular-nums">{{ moneyLabel(balance) }}</p>
         </section>
-        <section class="panel">
+        <section id="member-loans" class="panel">
             <h2 class="section-title p-4">Active loans, overdue history, and fines</h2>
             <DataTable :columns="[['book', 'Book'], ['due', 'Due'], ['returned', 'Closed'], ['status', 'Status'], ['fine', 'Fine balance']]" :rows="loans.data" label="Member loans">
                 <template #book="{ row }"><p class="font-semibold">{{ row.book.title }}</p><p class="text-xs text-muted">{{ row.copy?.barcode || row.book.isbn }}</p></template>

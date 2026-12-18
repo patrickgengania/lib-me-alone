@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Book;
+use App\Models\BookCopy;
 use App\Models\Borrowing;
 use App\Models\Category;
 use App\Models\User;
@@ -15,6 +16,85 @@ use Tests\TestCase;
 class LibraryOperationsTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_quick_desk_previews_and_confirms_the_same_copy_and_due_date(): void
+    {
+        $this->freezeTime();
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$member, $other] = User::factory()->count(2)->create()->all();
+        $book = Book::factory()->create(['quantity' => 2, 'available_quantity' => 2]);
+        [$first, $second] = $book->copies()->orderBy('id')->get()->all();
+        $checkout = ['member_id' => $member->id, 'code' => $book->isbn, 'direction' => 'out'];
+        $previewUrl = '/admin/desk/preview?'.http_build_query($checkout);
+        $this->actingAs($member)->getJson($previewUrl)->assertForbidden();
+
+        $preview = $this->actingAs($admin)->getJson($previewUrl)->assertOk()
+            ->assertJsonPath('member_name', $member->name)->assertJsonPath('book_title', $book->title)
+            ->assertJsonPath('barcode', $first->barcode)->assertJsonPath('due_date', today()->addDays(14)->toDateString())->json();
+        $this->assertDatabaseEmpty('borrowings');
+        $this->assertSame(2, (int) $book->fresh()->available_quantity);
+
+        $this->post('/admin/desk', ['member_id' => $other->id, 'code' => $first->barcode, 'direction' => 'out'])->assertSessionHas('success');
+        $previewFields = ['copy_id', 'barcode', 'due_date', 'loan_id'];
+        $this->post('/admin/desk', $checkout + ['preview' => array_intersect_key($preview, array_flip($previewFields))])
+            ->assertSessionHasErrors(['action' => 'This copy is already on loan.'])
+            ->assertSessionHas('checkoutResolution.url', "/admin/books/{$book->id}#physical-copies");
+        $this->assertSame(BookCopy::AVAILABLE, $second->fresh()->status);
+        $this->assertDatabaseMissing('borrowings', ['user_id' => $member->id]);
+
+        $preview = $this->getJson($previewUrl)->assertOk()->assertJsonPath('barcode', $second->barcode)->json();
+        $this->post('/admin/desk', $checkout + ['preview' => array_intersect_key($preview, array_flip($previewFields))])->assertSessionHas('success');
+        $loan = Borrowing::where('user_id', $member->id)->sole();
+        $this->assertSame($second->id, $loan->book_copy_id);
+
+        $checkin = array_replace($checkout, ['direction' => 'in']);
+        $checkinUrl = '/admin/desk/preview?'.http_build_query($checkin);
+        $preview = $this->getJson($checkinUrl)->assertOk()->assertJsonPath('barcode', $second->barcode)
+            ->assertJsonPath('due_date', $loan->due_date->toDateString())->assertJsonPath('loan_id', $loan->id)->json();
+        $this->assertSame('borrowed', $loan->fresh()->status);
+        $this->actingAs($member)->patch("/user/borrowings/{$loan->id}/renew")->assertSessionHas('success');
+        $this->actingAs($admin)->post('/admin/desk', $checkin + ['preview' => array_intersect_key($preview, array_flip($previewFields))])
+            ->assertSessionHasErrors('action');
+        $preview = $this->getJson($checkinUrl)->assertOk()->json();
+        $this->post('/admin/desk', $checkin + ['preview' => array_intersect_key($preview, array_flip($previewFields))])->assertSessionHas('success');
+        $this->assertSame('returned', $loan->fresh()->status);
+    }
+
+    public function test_quick_desk_preview_resolves_copy_priority_without_saving_hold_changes(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$waiting, $other] = User::factory()->count(2)->create()->all();
+        $book = Book::factory()->create(['quantity' => 0, 'available_quantity' => 0]);
+        $this->actingAs($waiting)->post("/user/books/{$book->id}/hold")->assertSessionHas('success');
+        $book->addCopies(1);
+        $copy = $book->copies()->sole();
+        $params = ['code' => $book->isbn, 'direction' => 'out'];
+
+        $this->actingAs($admin)->getJson('/admin/desk/preview?'.http_build_query([
+            'code' => $copy->barcode, 'direction' => 'out', 'member_id' => $other->id,
+        ]))->assertUnprocessable()->assertJsonPath('errors.action.0', 'This copy is reserved for another member.')
+            ->assertJsonPath('resolution.url', "/admin/books/{$book->id}#book-holds");
+        $this->getJson('/admin/desk/preview?'.http_build_query($params + ['member_id' => $waiting->id]))
+            ->assertOk()->assertJsonPath('barcode', $copy->barcode);
+        $this->assertDatabaseHas('book_holds', ['user_id' => $waiting->id, 'book_copy_id' => null]);
+        $this->assertDatabaseEmpty('library_notifications');
+        $this->assertDatabaseEmpty('borrowings');
+        $this->assertSame(BookCopy::AVAILABLE, $copy->fresh()->status);
+    }
+
+    public function test_quick_desk_links_to_the_copy_record_when_a_scanned_copy_is_in_repair(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = User::factory()->create();
+        $book = Book::factory()->create(['quantity' => 1, 'available_quantity' => 1]);
+        $copy = $book->copies()->sole();
+        $copy->update(['condition' => 'Repair']);
+
+        $this->actingAs($admin)->getJson('/admin/desk/preview?'.http_build_query([
+            'code' => $copy->barcode, 'direction' => 'out', 'member_id' => $member->id,
+        ]))->assertUnprocessable()->assertJsonPath('errors.action.0', 'This copy is in repair.')
+            ->assertJsonPath('resolution.url', "/admin/books/{$book->id}#physical-copies");
+    }
 
     public function test_desk_checkout_allocates_copies_and_returns_advance_holds_in_order(): void
     {
@@ -84,6 +164,47 @@ class LibraryOperationsTest extends TestCase
         $this->patch('/notifications')->assertRedirect();
         $this->get('/notifications')->assertInertia(fn (Assert $page) => $page->where('unreadNotifications', 0)
             ->has('notifications.data', 2));
+    }
+
+    public function test_members_manage_only_their_reservations_and_cancelling_a_pickup_advances_the_queue(): void
+    {
+        $this->freezeTime();
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$borrower, $first, $second] = User::factory()->count(3)->create()->all();
+        $book = Book::factory()->create(['quantity' => 1, 'available_quantity' => 1]);
+        $copy = $book->copies()->sole();
+        $reserve = "/user/books/{$book->id}/hold";
+        $desk = ['member_id' => $borrower->id, 'code' => $copy->barcode];
+        $this->get('/user/reservations')->assertRedirect('/login');
+        $this->actingAs($admin)->get('/user/reservations')->assertForbidden();
+        $this->post('/admin/desk', $desk + ['direction' => 'out'])->assertSessionHas('success');
+
+        $this->actingAs($first)->post($reserve)->assertSessionHas('success');
+        $this->post($reserve)->assertSessionHas('success');
+        $this->actingAs($second)->post($reserve)->assertSessionHas('success');
+        $this->get('/user/reservations')->assertInertia(fn (Assert $page) => $page->component('Reservations')
+            ->has('reservations.data', 1)->where('reservations.data.0.book.id', $book->id)
+            ->where('reservations.data.0.position', 2)->where('reservations.data.0.status', 'waiting'));
+        $this->get('/user/dashboard')->assertInertia(fn (Assert $page) => $page->has('readyPickups', 0));
+        $this->actingAs($borrower)->delete($reserve);
+        $this->assertDatabaseCount('book_holds', 2);
+        $this->actingAs($admin)->post('/admin/desk', $desk + ['direction' => 'in'])->assertSessionHas('success');
+        $this->actingAs($first)->get('/user/reservations')->assertInertia(fn (Assert $page) => $page
+            ->where('reservations.data.0.status', 'ready')->where('reservations.data.0.pickup_deadline', now()->addHours(48)->toIso8601String()));
+        $this->get('/user/dashboard')->assertInertia(fn (Assert $page) => $page
+            ->has('readyPickups', 1)->where('readyPickups.0.book.title', $book->title)
+            ->where('readyPickups.0.pickup_deadline', now()->addHours(48)->toIso8601String()));
+        $this->actingAs($second)->get('/user/dashboard')->assertInertia(fn (Assert $page) => $page->has('readyPickups', 0));
+
+        $this->actingAs($first)->from('/user/reservations')->delete($reserve)->assertRedirect('/user/reservations')->assertSessionHas('success');
+        $this->get('/user/reservations')->assertInertia(fn (Assert $page) => $page->has('reservations.data', 0));
+        $this->get('/user/dashboard')->assertInertia(fn (Assert $page) => $page->has('readyPickups', 0));
+        $this->assertDatabaseHas('book_holds', ['user_id' => $second->id, 'book_copy_id' => $copy->id]);
+        $this->actingAs($second)->get('/notifications')->assertInertia(fn (Assert $page) => $page->has('notifications.data', 1)
+            ->where('notifications.data.0.message', "{$book->title} is ready for pickup."));
+        $this->travel(48)->hours();
+        $this->get('/user/reservations')->assertInertia(fn (Assert $page) => $page->where('reservations.data.0.status', 'expired'));
+        $this->get('/user/dashboard')->assertInertia(fn (Assert $page) => $page->has('readyPickups', 0));
     }
 
     public function test_active_hold_blocks_renewal_and_damaged_copy_releases_only_after_repair(): void

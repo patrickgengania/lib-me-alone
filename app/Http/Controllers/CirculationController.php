@@ -159,11 +159,8 @@ class CirculationController extends Controller
                 ->through(fn (Borrowing $loan) => $history ? $loan->append('return_status') : $loan),
             'filters' => (object) $filters,
             'today' => $today->toDateString(),
-            'libraryTimezone' => config('library.timezone'),
             'holds' => ! $admin && ! $history ? BookHold::with('book:id,title')->where('user_id', $request->user()->id)
-                ->orderBy('id')->get()->map(fn (BookHold $hold) => [
-                    'id' => $hold->id, 'book' => $hold->book, ...$hold->pickupDetails(),
-                ]) : [],
+                ->orderBy('id')->get()->map(fn (BookHold $hold) => $hold->reservationDetails()) : [],
         ]);
     }
 }

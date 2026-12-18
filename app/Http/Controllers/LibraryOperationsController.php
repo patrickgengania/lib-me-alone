@@ -11,6 +11,7 @@ use App\Models\Borrowing;
 use App\Models\LibrarySetting;
 use App\Models\User;
 use App\Services\BookInventory;
+use App\Services\CheckoutBlocked;
 use App\Services\Circulation;
 use App\Services\Csv;
 use App\Services\FineLedger;
@@ -34,10 +35,66 @@ class LibraryOperationsController extends Controller
 {
     public function desk(Request $request, Circulation $circulation): RedirectResponse
     {
+        [$member, $book, $copyId, $data] = $this->deskInput($request);
+        try {
+            $circulation->desk($member, $book, $data['direction'], $copyId, $data['preview'] ?? null);
+        } catch (CheckoutBlocked $error) {
+            if ($request->expectsJson()) {
+                throw $error;
+            }
+
+            return back()->withErrors($error->errors())
+                ->with('checkoutResolution', $this->checkoutResolution($error, $member, $book));
+        }
+
+        return back()->with('success', $data['direction'] === 'in' ? 'Copy checked in.' : 'Copy checked out.');
+    }
+
+    public function previewDesk(Request $request, Circulation $circulation): JsonResponse
+    {
+        [$member, $book, $copyId, $data] = $this->deskInput($request);
+
+        try {
+            $response = response()->json($circulation->desk($member, $book, $data['direction'], $copyId, preview: true));
+        } catch (CheckoutBlocked $error) {
+            $response = response()->json([
+                'message' => $error->getMessage(),
+                'errors' => $error->errors(),
+                'resolution' => $this->checkoutResolution($error, $member, $book),
+            ], $error->status);
+        }
+
+        return $response->header('Cache-Control', 'no-store, private');
+    }
+
+    /** @return array{label: string, url: string} */
+    private function checkoutResolution(CheckoutBlocked $error, User $member, Book $book): array
+    {
+        $memberUrl = route('admin.users.show', $member, absolute: false);
+        $bookUrl = route('admin.books.show', $book, absolute: false);
+        [$label, $url] = match ($error->reason) {
+            CheckoutBlocked::ACCOUNT => ['Open member account', $memberUrl],
+            CheckoutBlocked::LOANS => ['Review member loans', $memberUrl.'#member-loans'],
+            CheckoutBlocked::FINES => ['Review member fines', $memberUrl.'#member-loans'],
+            CheckoutBlocked::HOLDS => ['Review holds', $bookUrl.'#book-holds'],
+            CheckoutBlocked::COPIES => ['Review physical copies', $bookUrl.'#physical-copies'],
+            CheckoutBlocked::TITLE => ['Open catalog record', $book->trashed() ? route('admin.books.index', absolute: false) : $bookUrl],
+        };
+
+        return ['label' => $label, 'url' => $url];
+    }
+
+    private function deskInput(Request $request): array
+    {
         $data = $request->validate([
             'member_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', 'user')],
             'code' => ['required', 'string', 'max:80'],
             'direction' => ['required', Rule::in(['in', 'out'])],
+            'preview' => ['sometimes', 'required', 'array:copy_id,barcode,due_date,loan_id'],
+            'preview.copy_id' => ['required_with:preview', 'integer', 'min:1'],
+            'preview.barcode' => ['required_with:preview', 'string', 'max:80'],
+            'preview.due_date' => ['nullable', 'date_format:Y-m-d'],
+            'preview.loan_id' => ['nullable', 'integer', 'min:1'],
         ]);
         $copy = BookCopy::where('barcode', strtoupper(trim($data['code'])))->first();
         $book = $copy ? Book::withTrashed()->find($copy->book_id)
@@ -46,9 +103,7 @@ class LibraryOperationsController extends Controller
             throw ValidationException::withMessages(['code' => 'No title or copy matches this ISBN or barcode.']);
         }
 
-        $circulation->desk(User::findOrFail($data['member_id']), $book, $data['direction'], $copy?->id);
-
-        return back()->with('success', $data['direction'] === 'in' ? 'Copy checked in.' : 'Copy checked out.');
+        return [User::findOrFail($data['member_id']), $book, $copy?->id, $data];
     }
 
     public function copy(Request $request, Book $book, BookCopy $copy, HoldQueue $holds): RedirectResponse

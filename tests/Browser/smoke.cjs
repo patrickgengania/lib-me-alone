@@ -69,10 +69,35 @@ async function verifyLayout(page, routes, widths) {
         }
         await verifyLayout(publicPage, ['/', '/login', '/register', '/forgot-password'], [[375,812], [768,1024], [1440,1000]]);
         await publicPage.goto(base + '/');
+        const clock = publicPage.locator('.study-header time');
+        const instant = await clock.evaluate((element) => {
+            const pageData = document.getElementById('app').dataset.page ?? document.querySelector('script[data-page="app"]').textContent;
+            const timeZone = JSON.parse(pageData).props.libraryTimezone;
+            const date = new Date(element.dateTime);
+            const expectedTime = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'long' }).format(date);
+            const expectedDate = new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'medium' }).format(date);
+            if (element.firstElementChild.textContent !== expectedTime || element.lastElementChild.textContent !== expectedDate) {
+                throw new Error('Header clock does not match library date and time');
+            }
+            return element.dateTime;
+        });
+        await publicPage.waitForFunction((previous) => {
+            const current = document.querySelector('.study-header time')?.dateTime;
+            return Date.parse(current) > Date.parse(previous);
+        }, instant);
         await publicPage.locator('.study-case').waitFor();
         await publicPage.locator('#book-inspector h2').waitFor();
         assert.equal(await publicPage.getByRole('link', { name: 'Add book' }).count(), 0);
         assert.equal(await publicPage.getByRole('button', { name: 'Edit reading details' }).count(), 0);
+        assert.equal(await publicPage.locator('.study-header').getByRole('link', { name: /^(Shelves|Catalog|eBooks)$/ }).count(), 0);
+        await publicPage.getByRole('button', { name: 'Open navigation' }).click();
+        const guestMenu = publicPage.getByRole('navigation', { name: 'Main navigation' });
+        assert.equal(await guestMenu.getByRole('link', { name: 'Catalog', exact: true }).getAttribute('href'), '/#study-search');
+        assert.equal(await guestMenu.getByRole('link', { name: 'eBooks', exact: true }).getAttribute('href'), '/ebooks');
+        assert.equal(await guestMenu.getByRole('link', { name: 'Dashboard', exact: true }).count(), 0);
+        await guestMenu.getByRole('link', { name: 'Shelves', exact: true }).click();
+        await publicPage.waitForURL((url) => url.hash === '#study-shelf');
+        await guestMenu.waitFor({ state: 'hidden' });
         await publicPage.getByRole('link', { name: 'Log In', exact: true }).click();
         await publicPage.screenshot({ path: path.join(os.tmpdir(), 'sign-in.png') });
         await publicPage.locator('#email').fill('wrong@example.test');
@@ -97,6 +122,10 @@ async function verifyLayout(page, routes, widths) {
             return Math.abs(new DOMMatrix(getComputedStyle(cover).transform).m13) < 0.01;
         });
         await staff.getByRole('button', { name: 'Open navigation' }).click();
+        assert.equal(await staff.getByRole('navigation', { name: 'Main navigation' })
+            .getByRole('link', { name: 'Manage Books', exact: true }).getAttribute('href'), '/admin/books');
+        assert.equal(await staff.getByRole('navigation', { name: 'Main navigation' })
+            .getByRole('link', { name: /^(Reading Room|Favorites|Reading list|Done reading)$/ }).count(), 0);
         await staff.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard', exact: true }).click();
         await staff.locator('h1').getByText('Library dashboard').waitFor();
         await staff.getByRole('link', { name: /Overdue loans/ }).waitFor();
@@ -184,12 +213,15 @@ async function verifyLayout(page, routes, widths) {
         await reader.getByText(title).waitFor();
 
         await staff.goto(base + '/admin/borrowings');
+        const memberProfile = await staff.getByRole('link', { name: 'Browser Reader', exact: true }).getAttribute('href');
+        const deskMemberId = memberProfile.split('/').at(-1);
         await staff.getByRole('button', { name: 'Approve ' + title }).click();
         await staff.getByRole('button', { name: 'Approve request', exact: true }).click();
         await staff.getByText('Request approved and loan started.').waitFor();
         await reader.goto(base + '/user/books/' + bookId);
         await reader.getByText('0 copies available').waitFor();
-        await reader.getByText('Welcome, Browser Reader', { exact: true }).first().waitFor();
+        await reader.locator('.study-header').getByRole('button', { name: 'Account menu', exact: true }).waitFor();
+        assert.equal(await reader.locator('.study-header').getByText(/^Welcome,/).count(), 0);
         await reader.getByRole('button', { name: 'Add to favorites' }).click();
         await reader.getByRole('button', { name: 'Remove favorite' }).waitFor();
         await reader.getByRole('button', { name: 'Open navigation' }).click();
@@ -241,6 +273,29 @@ async function verifyLayout(page, routes, widths) {
         await reader.goto(base + '/user/borrowing-history');
         await reader.getByText('Requested for course reserve.').waitFor();
 
+        await reader.goto(base + '/user/books?q=Dune&show=unavailable');
+        await reader.getByRole('button', { name: 'Dune, Unavailable', exact: true }).click();
+        await reader.getByRole('link', { name: 'Reservation options', exact: true }).click();
+        await reader.getByRole('button', { name: 'Reserve book', exact: true }).click();
+        await reader.getByText(/Reservation saved/).waitFor();
+        const reservedBookId = new URL(reader.url()).pathname.split('/').at(-1);
+        await reader.goto(base + '/user/reservations');
+        await reader.getByText('Waiting for a copy · Position 1 in line', { exact: true }).waitFor();
+        await staff.goto(base + '/admin/books/' + reservedBookId + '/edit');
+        await staff.locator('#quantity').fill('1');
+        await staff.getByRole('button', { name: 'Save changes', exact: true }).click();
+        await staff.getByText('Book updated.', { exact: true }).waitFor();
+        await reader.goto(base + '/user/dashboard');
+        const readyPickup = reader.getByRole('region', { name: 'Ready for Pickup', exact: true });
+        await readyPickup.getByRole('link', { name: 'Dune', exact: true }).waitFor();
+        assert.ok(await readyPickup.locator('time').getAttribute('datetime'));
+        await readyPickup.getByRole('link', { name: 'My Reservations', exact: true }).click();
+        await reader.waitForURL('**/user/reservations');
+        await reader.getByRole('button', { name: 'Cancel reservation', exact: true }).click();
+        await reader.getByRole('dialog').getByRole('button', { name: 'Cancel reservation', exact: true }).click();
+        await reader.getByText('Reservation cancelled.', { exact: true }).waitFor();
+        await reader.getByText('No reservations on this page', { exact: true }).waitFor();
+
         await staff.goto(base + '/admin/dashboard');
         await staff.getByRole('link', { name: 'Inventory stocktake', exact: true }).click();
         await staff.getByLabel('Shelf location', { exact: true }).fill('Bay 12');
@@ -257,6 +312,30 @@ async function verifyLayout(page, routes, widths) {
         const csv = await staff.request.get(new URL(csvHref, base).href);
         assert.ok(csv.ok());
         assert.match(await csv.text(), new RegExp(copyBarcode));
+
+        await staff.goto(base + '/admin/dashboard');
+        const quickDesk = staff.getByRole('heading', { name: 'Quick desk' }).locator('..');
+        await quickDesk.getByLabel('ISBN or barcode').fill(copyBarcode);
+        await quickDesk.getByLabel('Member ID').fill(deskMemberId);
+        await quickDesk.getByRole('button', { name: 'Preview transaction', exact: true }).click();
+        const checkoutPreview = staff.getByRole('dialog', { name: 'Preview checkout' });
+        await checkoutPreview.getByText(title, { exact: true }).waitFor();
+        await checkoutPreview.getByText(copyBarcode, { exact: true }).waitFor();
+        await checkoutPreview.getByText('Browser Reader', { exact: false }).waitFor();
+        await checkoutPreview.getByText('Due date', { exact: true }).waitFor();
+        await checkoutPreview.getByRole('button', { name: 'Confirm checkout', exact: true }).click();
+        await staff.getByText('Copy checked out.', { exact: true }).waitFor();
+        await quickDesk.getByLabel('ISBN or barcode').fill(copyBarcode);
+        await quickDesk.getByRole('button', { name: 'Preview transaction', exact: true }).click();
+        await quickDesk.getByText('This member already has an active loan for the title.', { exact: true }).waitFor();
+        assert.equal(await quickDesk.getByRole('link', { name: 'Review member loans', exact: true }).getAttribute('href'), memberProfile + '#member-loans');
+        await quickDesk.getByLabel('Action', { exact: true }).selectOption('in');
+        await quickDesk.getByLabel('ISBN or barcode').fill(copyBarcode);
+        await quickDesk.getByRole('button', { name: 'Preview transaction', exact: true }).click();
+        const checkinPreview = staff.getByRole('dialog', { name: 'Preview check-in' });
+        await checkinPreview.getByText(copyBarcode, { exact: true }).waitFor();
+        await checkinPreview.getByRole('button', { name: 'Confirm check-in', exact: true }).click();
+        await staff.getByText('Copy checked in.', { exact: true }).waitFor();
 
         await staff.goto(base + staffBook);
         await staff.getByRole('button', { name: 'Remove book', exact: true }).click();

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Book;
+use App\Models\BookHold;
 use App\Models\Borrowing;
 use App\Services\Circulation;
 use Illuminate\Http\Request;
@@ -20,6 +21,11 @@ class DashboardController extends Controller
         $today = Circulation::date();
 
         return Inertia::render('Dashboard', [
+            'readyPickups' => BookHold::with('book:id,title')->where('user_id', $request->user()->id)
+                ->whereNotNull('book_copy_id')->where('pickup_deadline', '>', now())
+                ->orderBy('pickup_deadline')->orderBy('id')->limit(3)
+                ->get(['id', 'book_id', 'book_copy_id', 'pickup_deadline'])
+                ->map(fn (BookHold $hold) => $hold->reservationDetails()),
             'stats' => [
                 'loans' => (clone $loans)->count(),
                 'pending' => (clone $pending)->count(),

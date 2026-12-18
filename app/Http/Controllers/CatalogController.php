@@ -73,12 +73,14 @@ class CatalogController extends Controller
 
         $member = $request->user()->id;
         $hold = $book->holds()->where('user_id', $member)->first();
+        $loanStatuses = $book->borrowings()->where('user_id', $member)->whereIn('status', Borrowing::OPEN)->pluck('status');
 
         return Inertia::render('BookDetails', [
             'book' => $book->load('category'),
             'saved' => DB::table('member_books')->where('user_id', $member)->where('book_id', $book->id)->first(),
             'hold' => $hold?->pickupDetails(),
-            'openLoan' => $book->borrowings()->where('user_id', $request->user()->id)->whereIn('status', Borrowing::OPEN)->exists(),
+            'openLoan' => $loanStatuses->isNotEmpty(),
+            'onLoan' => $loanStatuses->contains('borrowed'),
         ]);
     }
 
