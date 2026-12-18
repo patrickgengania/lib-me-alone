@@ -21,6 +21,7 @@ use App\Services\LibraryNotifications;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
@@ -37,7 +38,7 @@ class LibraryOperationsController extends Controller
     {
         [$member, $book, $copyId, $data] = $this->deskInput($request);
         try {
-            $circulation->desk($member, $book, $data['direction'], $copyId, $data['preview'] ?? null);
+            $result = $circulation->desk($member, $book, $data['direction'], $copyId, $data['preview'] ?? null);
         } catch (CheckoutBlocked $error) {
             if ($request->expectsJson()) {
                 throw $error;
@@ -47,7 +48,12 @@ class LibraryOperationsController extends Controller
                 ->with('checkoutResolution', $this->checkoutResolution($error, $member, $book));
         }
 
-        return back()->with('success', $data['direction'] === 'in' ? 'Copy checked in.' : 'Copy checked out.');
+        if ($data['direction'] === 'in') {
+            return back()->with('success', 'Copy checked in.')
+                ->with('checkinResult', Arr::only($result, ['book_title', 'barcode', 'destination']));
+        }
+
+        return back()->with('success', 'Copy checked out.');
     }
 
     public function previewDesk(Request $request, Circulation $circulation): JsonResponse

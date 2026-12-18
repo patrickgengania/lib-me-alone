@@ -12,6 +12,7 @@ const loading = ref(false);
 const preview = ref(null);
 const resolution = ref(null);
 const page = usePage();
+const checkinResult = ref(null);
 watch(() => [desk.code, desk.member_id, desk.direction], () => {
     resolution.value = null;
     desk.clearErrors();
@@ -21,6 +22,7 @@ async function review() {
     if (loading.value) return;
     desk.clearErrors();
     resolution.value = null;
+    checkinResult.value = null;
     loading.value = true;
     try {
         const response = await fetch('/admin/desk/preview?' + new URLSearchParams(desk.data()), {
@@ -56,6 +58,7 @@ function confirm() {
             preserveScroll: true,
             onError: () => { resolution.value = page.props.flash?.checkoutResolution ?? null; },
             onSuccess: () => {
+                checkinResult.value = page.props.flash?.checkinResult ?? null;
                 closePreview();
                 desk.reset('code');
             },
@@ -77,6 +80,10 @@ function confirm() {
                 <SubmitButton :busy="loading" busy-label="Loading preview…">Preview transaction</SubmitButton>
             </div>
         </form>
+        <div v-if="checkinResult" role="status" class="mt-4 rounded-lg border border-success/50 bg-forest p-3 text-sm">
+            <p class="font-semibold text-success">{{ checkinResult.destination }}</p>
+            <p class="mt-1 wrap-anywhere text-muted">{{ checkinResult.book_title }}<span v-if="checkinResult.barcode"> · {{ checkinResult.barcode }}</span></p>
+        </div>
         <ModalDialog :open="Boolean(preview)" :title="desk.direction === 'in' ? 'Preview check-in' : 'Preview checkout'" :busy="desk.processing" @close="closePreview">
             <form v-if="preview" @submit.prevent="confirm">
                 <FormErrors :errors="desk.errors" prefix="desk-">

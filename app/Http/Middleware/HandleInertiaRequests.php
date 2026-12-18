@@ -29,6 +29,7 @@ class HandleInertiaRequests extends Middleware
                 'error' => fn () => $request->session()->get('error'),
                 'studyMotion' => fn () => $request->session()->get('study_motion'),
                 'checkoutResolution' => fn () => $request->session()->get('checkoutResolution'),
+                'checkinResult' => fn () => $request->session()->get('checkinResult'),
             ],
         ];
     }

@@ -346,6 +346,7 @@ async function verifyLayout(page, routes, widths) {
         await checkinPreview.getByText(copyBarcode, { exact: true }).waitFor();
         await checkinPreview.getByRole('button', { name: 'Confirm check-in', exact: true }).click();
         await staff.getByText('Copy checked in.', { exact: true }).waitFor();
+        await quickDesk.getByText('Reshelve at Bay 12.', { exact: true }).waitFor();
 
         await staff.goto(base + staffBook);
         await staff.getByRole('button', { name: 'Remove book', exact: true }).click();

@@ -56,8 +56,24 @@ class LibraryOperationsTest extends TestCase
         $this->actingAs($admin)->post('/admin/desk', $checkin + ['preview' => array_intersect_key($preview, array_flip($previewFields))])
             ->assertSessionHasErrors('action');
         $preview = $this->getJson($checkinUrl)->assertOk()->json();
-        $this->post('/admin/desk', $checkin + ['preview' => array_intersect_key($preview, array_flip($previewFields))])->assertSessionHas('success');
+        $this->post('/admin/desk', $checkin + ['preview' => array_intersect_key($preview, array_flip($previewFields))])
+            ->assertSessionHas('success')->assertSessionHas('checkinResult.destination', 'Assign a shelf location before reshelving.');
         $this->assertSame('returned', $loan->fresh()->status);
+    }
+
+    public function test_quick_desk_sends_a_damaged_return_to_condition_review(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = User::factory()->create();
+        $book = Book::factory()->create(['quantity' => 1, 'available_quantity' => 1]);
+        $copy = $book->copies()->sole();
+        $desk = ['member_id' => $member->id, 'code' => $copy->barcode];
+        $this->actingAs($admin)->post('/admin/desk', $desk + ['direction' => 'out'])->assertSessionHas('success');
+        $copy->update(['condition' => 'Damaged', 'shelf_location' => 'Bay 12']);
+
+        $this->post('/admin/desk', $desk + ['direction' => 'in'])->assertSessionHas('success')
+            ->assertSessionHas('checkinResult.destination', 'Set aside for condition review.');
+        $this->assertSame(0, (int) $book->fresh()->available_quantity);
     }
 
     public function test_quick_desk_preview_resolves_copy_priority_without_saving_hold_changes(): void
@@ -124,7 +140,7 @@ class LibraryOperationsTest extends TestCase
         $this->get('/user/borrowings')->assertInertia(fn (Assert $page) => $page->where('holds.0.position', 2));
 
         $this->actingAs($admin)->post('/admin/desk', ['member_id' => $borrower->id, 'code' => $title->isbn, 'direction' => 'in'])
-            ->assertSessionHas('success');
+            ->assertSessionHas('checkinResult.destination', 'Set aside at the pickup desk for the waiting member.');
         $this->assertSame('On Hold', $copy->fresh()->status);
         $this->assertEquals(0, $title->fresh()->available_quantity);
         $this->assertDatabaseHas('book_holds', ['user_id' => $first->id, 'book_copy_id' => $copy->id]);

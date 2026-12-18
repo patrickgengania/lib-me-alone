@@ -110,6 +110,7 @@ class Circulation
                 $this->verifyDeskPreview($details, $expected);
                 if (! $preview) {
                     $this->checkIn($book, $loan);
+                    $details['destination'] = $this->returnDestination($book, $copy?->fresh());
                 }
 
                 return $details;
@@ -321,6 +322,18 @@ class Circulation
         $this->holds->allocate($book);
         ActivityLog::create(['actor_id' => auth()->id(), 'description' => "Checked in {$book->title}"]);
         LibraryNotifications::staff("return:{$loan->id}", "{$book->title} was checked in.", '/admin/borrowing-history');
+    }
+
+    private function returnDestination(Book $book, ?BookCopy $copy): string
+    {
+        return match (true) {
+            $copy === null || $copy->trashed() => 'Set aside for inventory review.',
+            $copy->status === BookCopy::HELD => 'Set aside at the pickup desk for the waiting member.',
+            $copy->condition !== 'Good' => 'Set aside for condition review.',
+            $book->trashed() || $book->status !== 'active' => 'Set aside for catalog review.',
+            filled($copy->shelf_location) => "Reshelve at {$copy->shelf_location}.",
+            default => 'Assign a shelf location before reshelving.',
+        };
     }
 
     private function updateReadingStatus(Borrowing $loan, string $status): void
