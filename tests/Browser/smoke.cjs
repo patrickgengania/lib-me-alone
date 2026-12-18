@@ -108,6 +108,11 @@ async function verifyLayout(page, routes, widths) {
         assert.equal(await publicPage.getByRole('link', { name: 'Read for free', exact: true }).getAttribute('href'),
             'https://www.gutenberg.org/ebooks/14838.html.images');
         assert.equal(await publicPage.getByRole('link', { name: 'Download options', exact: true }).count(), 0);
+        await publicPage.getByRole('button', { name: 'Open navigation' }).click();
+        await guestMenu.getByRole('link', { name: 'FAQ', exact: true }).click();
+        await publicPage.getByRole('heading', { name: 'FAQ', exact: true }).waitFor();
+        await publicPage.getByText('Can I return a book early?', { exact: true }).click();
+        await publicPage.getByText(/The loan stays active until staff check in/).waitFor();
         await publicPage.getByRole('link', { name: 'Log In', exact: true }).click();
         await publicPage.screenshot({ path: path.join(os.tmpdir(), 'sign-in.png') });
         await publicPage.locator('#email').fill('wrong@example.test');
@@ -222,6 +227,10 @@ async function verifyLayout(page, routes, widths) {
         await reader.waitForURL('**/user/borrowings');
         await reader.getByText(title).waitFor();
 
+        await staff.goto(base + '/admin/settings');
+        await staff.locator('#loan_days').fill('1');
+        await staff.getByRole('button', { name: 'Save rules', exact: true }).click();
+        await staff.getByText('Library rules saved.', { exact: true }).waitFor();
         await staff.goto(base + '/admin/borrowings');
         const memberProfile = await staff.getByRole('link', { name: 'Browser Reader', exact: true }).getAttribute('href');
         const deskMemberId = memberProfile.split('/').at(-1);
@@ -242,6 +251,11 @@ async function verifyLayout(page, routes, widths) {
         await reader.getByText('Your loan for ' + title + ' was approved.').waitFor();
         assert.equal(await reader.getByRole('button', { name: 'Request to borrow' }).count(), 0);
         await reader.goto(base + '/user/dashboard');
+        const needsAttention = reader.getByRole('region', { name: 'Needs Attention', exact: true });
+        await needsAttention.getByText(title, { exact: true }).waitFor();
+        await needsAttention.getByRole('button', { name: 'Renew loan', exact: true }).click();
+        await reader.getByRole('dialog', { name: 'Renew this loan?' }).getByRole('button', { name: 'Renew loan', exact: true }).click();
+        await reader.getByText('Loan renewed.', { exact: true }).waitFor();
         const returnBook = reader.getByRole('button', { name: 'Return Book', exact: true });
         await returnBook.click();
         const returnDialog = reader.getByRole('dialog', { name: 'Are you sure you want to return this book early?' });

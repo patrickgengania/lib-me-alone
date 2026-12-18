@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
 Route::get('/', [CatalogController::class, 'library'])->middleware('library.role')->name('library');
+Route::get('/faq', fn () => Inertia::render('Faq'))->middleware('library.role')->name('faq');
 Route::get('/ebooks', [EbookController::class, 'index'])
     ->middleware(['library.role', 'throttle:30,1,ebooks'])->name('ebooks');
 Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])

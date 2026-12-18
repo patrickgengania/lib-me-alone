@@ -160,6 +160,8 @@ function leaveStudy() {
                 </Link>
                 <Link href="/ebooks" class="nav-link" :class="{ 'nav-active': path === '/ebooks' }"
                     :aria-current="path === '/ebooks' ? 'page' : undefined" @click="menu = false"><Icon name="globe" />eBooks</Link>
+                <Link href="/faq" class="nav-link" :class="{ 'nav-active': path === '/faq' }"
+                    :aria-current="path === '/faq' ? 'page' : undefined" @click="menu = false"><Icon name="clipboard" />FAQ</Link>
                 <div v-if="user" class="mt-2 grid gap-1 border-t border-line pt-2">
                     <Link v-for="[href, label, icon] in links" :key="href" :href="href" class="nav-link"
                         :class="{ 'nav-active': path === href }" :aria-current="path === href ? 'page' : undefined" @click="menu = false">

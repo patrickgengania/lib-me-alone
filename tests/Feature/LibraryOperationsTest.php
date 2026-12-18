@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -16,6 +17,30 @@ use Tests\TestCase;
 class LibraryOperationsTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_member_dashboard_prioritizes_overdue_and_upcoming_loans_and_shows_the_members_fine_balance(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-18 12:00:00', 'UTC'));
+        [$member, $other] = User::factory()->count(2)->create()->all();
+        $overdue = Borrowing::factory()->for($member)->create(['status' => 'borrowed', 'due_date' => '2026-12-16']);
+        $renewable = Borrowing::factory()->for($member)->create(['status' => 'borrowed', 'due_date' => '2026-12-18']);
+        $held = Borrowing::factory()->for($member)->create(['status' => 'borrowed', 'due_date' => '2026-12-19']);
+        $held->book->holds()->create(['user_id' => $other->id]);
+        Borrowing::factory()->for($member)->create(['status' => 'returned', 'fine_amount' => '1.50']);
+        Borrowing::factory()->for($member)->create(['status' => 'borrowed', 'due_date' => '2026-12-25']);
+        Borrowing::factory()->for($other)->create(['status' => 'borrowed', 'due_date' => '2026-12-10']);
+
+        $this->actingAs($member)->get('/user/dashboard')->assertInertia(fn (Assert $page) => $page
+            ->has('needsAttention.overdue', 1)->where('needsAttention.overdue.0.id', $overdue->id)
+            ->where('needsAttention.overdue.0.overdue_days', 2)
+            ->has('needsAttention.dueSoon', 2)->where('needsAttention.dueSoon.0.id', $renewable->id)
+            ->where('needsAttention.dueSoon.0.can_renew', true)
+            ->where('needsAttention.dueSoon.1.id', $held->id)->where('needsAttention.dueSoon.1.can_renew', false)
+            ->where('needsAttention.fineBalance', 200));
+        $this->from('/user/dashboard')->patch("/user/borrowings/{$renewable->id}/renew")->assertRedirect('/user/dashboard')->assertSessionHas('success');
+        $this->get('/user/dashboard')->assertInertia(fn (Assert $page) => $page
+            ->has('needsAttention.dueSoon', 1)->where('needsAttention.dueSoon.0.id', $held->id));
+    }
 
     public function test_quick_desk_previews_and_confirms_the_same_copy_and_due_date(): void
     {

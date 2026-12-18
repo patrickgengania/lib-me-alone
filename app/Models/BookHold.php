@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,13 @@ class BookHold extends Model
     public function reservationDetails(): array
     {
         return ['id' => $this->id, 'book' => $this->book, ...$this->pickupDetails()];
+    }
+
+    public function scopeBlocksRenewal(Builder $query): void
+    {
+        $query->whereIn('user_id', User::where('is_active', true)->select('id'))
+            ->where(fn (Builder $holds) => $holds->whereNull('book_copy_id')->orWhereNull('pickup_deadline')
+                ->orWhere('pickup_deadline', '>', now()));
     }
 
     public function book(): BelongsTo

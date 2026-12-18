@@ -10,11 +10,12 @@ import EmptyState from '../Components/EmptyState.vue';
 import Icon from '../Components/Icon.vue';
 import PageTitle from '../Components/PageTitle.vue';
 import StatusBadge from '../Components/StatusBadge.vue';
-import { dateLabel, loanStatus, returnRequestAction, timestampLabel } from '../format';
+import { dateLabel, loanStatus, moneyLabel, returnRequestAction, timestampLabel } from '../format';
 
-const props = defineProps({ admin: Boolean, stats: Object, recent: Array, books: Array, categories: Array, today: String, activity: Array, oldestPending: String, oldestReturn: String, records: Object, filters: Object, librarySettings: Object, libraryTimezone: String, readyPickups: Array });
+const props = defineProps({ admin: Boolean, stats: Object, recent: Array, books: Array, categories: Array, today: String, activity: Array, oldestPending: String, oldestReturn: String, records: Object, filters: Object, librarySettings: Object, libraryTimezone: String, readyPickups: Array, needsAttention: Object });
 const page = usePage();
-const returnAction = ref(null);
+const loanAction = ref(null);
+const attentionLoans = computed(() => [...(props.needsAttention?.overdue ?? []), ...(props.needsAttention?.dueSoon ?? [])]);
 const name = computed(() => page.props.auth.user.name.trim().split(/\s+/)[0]);
 const metrics = computed(() => props.admin ? [
     ['return_requested', 'Returns to Check In', 'clipboard', '/admin/borrowings?status=return_requested&sort=oldest'],
@@ -28,6 +29,15 @@ const metrics = computed(() => props.admin ? [
     ['overdue', 'Overdue books', 'calendar', '/user/borrowings?status=overdue'],
 ]);
 const largestCategory = computed(() => Math.max(1, ...(props.categories || []).map((category) => category.books_count)));
+
+function renewLoan(loan) {
+    loanAction.value = {
+        title: 'Renew this loan?',
+        description: `Extend the due date for “${loan.book.title}”.`,
+        label: 'Renew loan',
+        url: `/user/borrowings/${loan.id}/renew`,
+    };
+}
 </script>
 
 <template>
@@ -45,6 +55,31 @@ const largestCategory = computed(() => Math.max(1, ...(props.categories || []).m
                 <li v-for="pickup in readyPickups" :key="pickup.id" class="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 sm:px-5">
                     <Link :href="'/user/books/' + pickup.book.id" class="record-link pl-0 wrap-anywhere">{{ pickup.book.title }}</Link>
                     <p class="text-sm text-success">Pick up by <time :datetime="pickup.pickup_deadline" class="font-semibold">{{ timestampLabel(pickup.pickup_deadline, libraryTimezone) }}</time></p>
+                </li>
+            </ul>
+        </section>
+
+        <section v-if="!admin && (attentionLoans.length || needsAttention?.fineBalance > 0)" class="panel mb-6" aria-labelledby="attention-heading">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
+                <h2 id="attention-heading" class="section-title flex items-center gap-2"><Icon name="warning" class="text-gold" />Needs Attention</h2>
+                <Link v-if="attentionLoans.length" href="/user/borrowings" class="record-link gap-2">My Borrowed Books <Icon name="arrow" :size="16" /></Link>
+            </div>
+            <ul class="divide-y divide-line">
+                <li v-for="loan in attentionLoans" :key="loan.id" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
+                    <div class="min-w-0">
+                        <p class="font-semibold wrap-anywhere">{{ loan.book.title }}</p>
+                        <p class="mt-1 text-sm" :class="loan.overdue_days ? 'text-danger' : 'text-gold'">
+                            {{ loan.overdue_days ? `${loan.overdue_days} ${loan.overdue_days === 1 ? 'day' : 'days'} overdue · ` : 'Due soon · ' }}
+                            <time :datetime="loan.due_date">{{ dateLabel(loan.due_date) }}</time>
+                        </p>
+                    </div>
+                    <p v-if="loan.return_requested_at" class="text-sm text-muted">Bring the book to the library desk</p>
+                    <button v-else-if="loan.overdue_days" type="button" class="button button-secondary" @click="loanAction = returnRequestAction(loan, today)">Return Book</button>
+                    <button v-else-if="loan.can_renew" type="button" class="button button-secondary" @click="renewLoan(loan)">Renew loan</button>
+                </li>
+                <li v-if="needsAttention.fineBalance > 0" class="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 sm:px-5">
+                    <p class="text-sm font-semibold">{{ moneyLabel(needsAttention.fineBalance) }} in outstanding fines</p>
+                    <Link href="/user/fines" class="record-link gap-2">Fines and receipts <Icon name="arrow" :size="16" /></Link>
                 </li>
             </ul>
         </section>
@@ -108,7 +143,7 @@ const largestCategory = computed(() => Math.max(1, ...(props.categories || []).m
                             <p class="mt-0.5 text-xs text-muted wrap-anywhere">{{ admin ? record.user.name : record.book.author }} <span v-if="record.due_date">· Due {{ dateLabel(record.due_date) }}</span></p>
                         </div>
                         <StatusBadge :status="record.return_requested_at ? 'return_requested' : loanStatus(record, today)" />
-                        <button v-if="record.status === 'borrowed' && !record.return_requested_at" type="button" class="button button-secondary" @click="returnAction = returnRequestAction(record, today)">Return Book</button>
+                        <button v-if="record.status === 'borrowed' && !record.return_requested_at" type="button" class="button button-secondary" @click="loanAction = returnRequestAction(record, today)">Return Book</button>
                     </li>
                 </ul>
                 <EmptyState v-else icon="clipboard" :title="admin ? 'No borrowing activity yet' : 'No current loans or requests'" :description="admin ? 'New borrowing requests will appear here when members request a title.' : 'Request an available title from the catalog to get started.'">
@@ -141,6 +176,6 @@ const largestCategory = computed(() => Math.max(1, ...(props.categories || []).m
             </div>
             <div class="grid gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4"><BookCard v-for="book in books" :key="book.id" :book="book" heading="h3" /></div>
         </section>
-        <ActionDialog v-if="!admin" :action="returnAction" @close="returnAction = null" />
+        <ActionDialog v-if="!admin" :action="loanAction" @close="loanAction = null" />
     </AppShell>
 </template>

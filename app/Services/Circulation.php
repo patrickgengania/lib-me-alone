@@ -146,7 +146,7 @@ class Circulation
             $this->ensure($loan->status === 'borrowed' && $loan->due_date && $loan->due_date->toDateString() >= self::date()->toDateString(),
                 'Only current, non-overdue loans can be renewed.');
             $this->ensure($loan->renewals < (int) $settings['max_renewals'], 'The renewal limit for this loan has been reached.');
-            $this->ensure(! $book->holds()->whereIn('user_id', User::where('is_active', true)->select('id'))->exists(),
+            $this->ensure(! $book->holds()->blocksRenewal()->exists(),
                 'This title has an active hold.');
             $loan->update([
                 'original_due_date' => $loan->renewals === 0 ? $loan->due_date : $loan->original_due_date,
